@@ -1,0 +1,73 @@
+version: "1"
+kind: miner
+id: 7310431
+slug: hindcast
+protocol: generic
+name: Hindcast Outcome Resolution
+description: >
+  Did it happen? Settles dated events mechanically from public sources and cites them: ASX share-price thresholds and
+  moves from daily closes, whether a CVE entered the CISA Known Exploited Vulnerabilities catalog by a date, and whether
+  a service was reported restored on the organisation's own dated page. Anything else is returned as unresolved with the
+  reason. No model and no API keys.
+base_url: http://localhost:8080
+
+rate_limit_per_sec: 2
+cache_ttl_sec: 0
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+
+limitations:
+  - code: MAX_PARAM_LENGTH
+    message: the event is read up to 500 characters
+    param: event
+    property: length
+    value_num: 500
+    operator: lte
+  - code: MECHANICAL_TYPES_ONLY
+    message: only ASX price thresholds, CISA KEV listing and officially reported service restoration are settled; all else is unresolved.
+  - code: DATE_REQUIRED
+    message: the event must name a date, for example "by 15 December 2026".
+
+endpoints:
+  - path: /resolve
+    external_path: /resolve
+    method: GET
+    description: >
+      EVENT_OUTCOME_RESOLUTION_GENERAL. Answers "did this happen" with outcome yes, no or unresolved, resolved_yes,
+      the date it was settled and the source URLs. Examples: "Was CVE-2026-138442 added to the CISA KEV catalog by
+      2026-12-22?", "Did Woolworths (ASX:WOW) shares close below A$38 by 18 December 2026?".
+    intents: [EVENT_OUTCOME_RESOLUTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: event
+            type: string
+            intents: ["*"]
+            description: "The event or question to resolve, including its date."
+
+input_schema:
+  type: object
+  properties:
+    event:
+      type: string
+      description: The event or question to resolve.
+
+semantics:
+  signal_mapping:
+    label_field: answer
+    confidence_field: confidence
+    reason_field: reason
+  supported_intents:
+    - EVENT_OUTCOME_RESOLUTION_GENERAL
+
+intent_mapping:
+  EVENT_OUTCOME_RESOLUTION_GENERAL:
+    endpoint: /resolve
+    input:
+      event: { from: event }
+    output:
+      event: { path: event }
+      outcome: { path: outcome }
+      resolved_yes: { path: resolved_yes }
+      resolved_at: { path: resolved_at }
+      sources: { path: sources }

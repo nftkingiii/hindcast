@@ -1,0 +1,106 @@
+# Hindcast
+
+Did the prediction come true? Hindcast settles dated predictions from public sources, cites the evidence, scores them with the Brier score and keeps a per-provider track record. No model, no API keys, no paid services.
+
+Telegraph intent: `EVENT_OUTCOME_RESOLUTION_GENERAL` (`GET /resolve?event=`). It fits because the question is "did this happen", its response already has `yes / no / unresolved` and `sources`, and Ahmed asked builders to use an existing intent. `FACT_CHECK_GENERAL` was the other candidate; it judges claims that are true or false now and has no notion of a deadline or an unresolved future.
+
+## Run
+
+```powershell
+npm install
+npm test
+$env:PORT = "8080"; npm start
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT`, `HOST` | `8080`, `0.0.0.0` | listen address |
+| `HINDCAST_STORE` | `data/predictions.jsonl` | append-only store; keep it on a persistent disk and back it up |
+| `HINDCAST_WRITE_TOKEN` | unset | when set, only `Authorization: Bearer <token>` requests are stored; others are still answered. **Set it before going public**, or anyone can add rows under any provider name |
+| `HINDCAST_OFFICIAL_HOSTS` | unset | extra hosts whose pages may settle a restoration claim |
+| `HINDCAST_LIMIT_PER_MINUTE` | `240` | per client IP, read from `X-Real-IP` / `X-Forwarded-For` (run behind a proxy that sets it) |
+
+`hindcast.yaml` is served at `/hindcast.yaml`. Its `base_url` (localhost) and `id` are placeholders to set at registration.
+
+## Endpoints
+
+| Route | Does |
+|---|---|
+| `GET /resolve?event=` | the intent answer: `outcome`, `resolved_yes`, `resolved_at`, `sources`, `evidence`, `reason` |
+| `GET /score?statement=&probability=&deadline=&made_at=&source_url=` | scores one prediction without storing it |
+| `POST /predictions`, `POST /batch` | one prediction, an array, or `{provider, predictions: [...]}` (max 100); stores and scores |
+| `GET /predictions?provider=&id=` | every revision and every verdict, oldest first |
+| `GET /track-record?provider=` | count, resolved, unresolved, not genuine, mean Brier, calibration in tenths |
+| `GET /health` | liveness |
+
+The batch route accepts praman-desk's ledger shape (`{predictions: [{id, claim, p, horizon, status, outcome}]}`). Their `status` and `outcome` are ignored; Hindcast resolves on its own. Their public ledger was empty on 23 December 2026, so the row fields were read from their page's JavaScript (`/cascade.html`), not from live rows.
+
+## What can be settled
+
+| Type | Example wording | Evidence |
+|---|---|---|
+| ASX close threshold | "WOW shares will close below A$38 by 18 December 2026" (`by` = any close in the window, `on` = that day's close) | daily closes |
+| ASX percentage move | "WOW shares will fall more than 10% by 18 December 2026" (measured from the last close on or before `made_at`) | daily closes |
+| CISA KEV | "CVE-2026-145459 will be added to CISA KEV by 22 December 2026" | KEV catalog `dateAdded` |
+| Service restored | "Online shopping will be restored by 31 December 2026" plus `source_url` | a dated page on a listed official host |
+
+Everything else is `unresolved` with `no rule for this type`. Compound conditions and two companies or CVEs in one statement are refused.
+
+## Rules
+
+- Dates are Sydney calendar days. A prediction stays unresolved until its deadline has passed.
+- Only evidence dated after `made_at` and no later than the deadline counts.
+- `made_at` is whatever the caller says, so it is not enough. A prediction is a genuine forecast only if Hindcast **received** it before the outcome was public and before the deadline passed. Otherwise the verdict is still shown with `genuine_forecast: false` and it is left out of the track record.
+- `verdict` is `correct` when the outcome matches the side the probability leaned (`p >= 0.5`, or no probability, means "it will happen"). `happened` says whether the statement came true. Brier is `(p - happened)²`.
+- A plain `/resolve` question has no start date, so share-price questions look at the 31 days up to the deadline; the reason states the window. A percentage move needs `made_at` and cannot be asked this way.
+- A restoration claim is "no" only when a page dated on or after the deadline says the service is still down. A page saying nothing is unresolved.
+- Verdicts are computed when a prediction is submitted. There is no background job: resubmit the batch after deadlines pass.
+
+## Real examples (run 23 December 2026)
+
+```
+GET /resolve?event=Was CVE-2026-138442 added to the CISA KEV catalog by 21 December 2026?
+→ no   "CVE-2026-138442 was not in CISA KEV by 2026-12-21"   (catalog shows dateAdded 2026-12-22)
+```
+
+| Question | Outcome | Evidence checked |
+|---|---|---|
+| CVE-2026-138442 in KEV by 22 December 2026? | yes | dateAdded 2026-12-22 |
+| Same, by 21 December 2026? | no | dateAdded 2026-12-22 |
+| CVE-2021-44228 in KEV by 31 December 2021? | yes | dateAdded 2021-12-10 |
+| Woolworths (ASX:WOW) closed below A$38 by 18 December 2026? | yes | A$37.32 on 14 December |
+| WOW closed above A$42.50 by 11 December 2026? | yes | A$42.69 on 25 November (inside the 31-day window) |
+| WOW closed below $36 on 18 December 2026? | yes | A$35.69 |
+| Coles (ASX:COL) closed above $30 by 18 December 2026? | no | range A$21.25 to A$23.47 |
+| WOW will close below $30 by 31 January 2027? | unresolved | window not complete |
+| Woolworths online shopping restored by 22 December 2026? | unresolved | woolworthsgroup.com.au returned 403 |
+| Woolworths lost more than 500,000 customers? | unresolved | no rule for this type |
+
+Scored predictions from the same run:
+
+```json
+{"claim": "WOW shares will fall more than 10% by 18 December 2026", "p": 0.8, "made_at": "2026-12-04"}
+→ {"verdict": "correct", "happened": true, "brier": 0.04, "genuine_forecast": false,
+   "not_genuine_because": ["first received after the deadline, so the claimed date cannot be checked"],
+   "reason": "WOW fall of more than 10% from A$42: A$37.32 on 2026-12-14"}
+```
+
+## Sources and terms
+
+| Source | Used for | Licence and terms |
+|---|---|---|
+| [CISA KEV JSON](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | KEV listing | CC0 1.0 ([licence](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt)) |
+| Yahoo Finance chart endpoint (`query1.finance.yahoo.com/v8/finance/chart`) | ASX daily closes | **Unofficial, undocumented endpoint. Yahoo's terms do not grant redistribution or commercial reuse.** Acceptable for a hackathon prototype; a product needs a licensed ASX price feed. Replace `closes()` in `src/sources.ts` |
+| Official organisation pages | restoration statements | each site's own terms; one sentence is quoted with its link and date |
+
+## Cost
+
+One small Node process. Per question at most one upstream request (KEV is about 1.5 MB, cached 10 minutes; prices cached 5 minutes). The store is a text file capped at 50,000 lines.
+
+## Limitations and not verified
+
+- The restoration rule is covered by tests with sample pages only. No live official page has settled one: woolworthsgroup.com.au and woolworths.com.au answer automated requests with 403, and Hindcast does not try to get around that. PDFs are not read.
+- Share closes are unadjusted for dividends. A day Yahoo returns without a close is skipped.
+- A fresh ASX close is used only once the Sydney day has ended.
+- Phrasing is matched by pattern. Unusual wording comes back unresolved.
+- Not deployed or registered, and not run against the network's scorer.
