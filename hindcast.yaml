@@ -52,6 +52,30 @@ input_schema:
       type: string
       description: The event or question to resolve.
 
+output_schema:
+  type: object
+  properties:
+    event:
+      type: string
+    outcome:
+      type: string
+    resolved_yes:
+      type: boolean
+    resolved_at:
+      type: string
+    sources:
+      type: array
+    evidence:
+      type: array
+    answer:
+      type: string
+    confidence:
+      type: number
+    reason:
+      type: string
+    as_of:
+      type: string
+
 semantics:
   signal_mapping:
     label_field: answer
