@@ -5,10 +5,11 @@ slug: hindcast
 protocol: generic
 name: Hindcast Outcome Resolution
 description: >
-  Did it happen? Settles dated events mechanically from public sources and cites them: ASX share-price thresholds and
-  moves from daily closes, whether a CVE entered the CISA Known Exploited Vulnerabilities catalog by a date, and whether
-  a service was reported restored on the organisation's own dated page. Anything else is returned as unresolved with the
-  reason. No model and no API keys.
+  What was the outcome? Resolves specific real-world events from public sources and cites them: sport finals,
+  championships and dated fixtures, elections and referendums, central bank rate decisions, awards, rocket launches,
+  software releases, crypto price levels, mergers, court rulings and laws. Also settles ASX share-price thresholds,
+  CISA KEV listings and officially reported service restoration. Anything the sources do not settle is returned as
+  unresolved with the reason. No model and no API keys.
 base_url: http://localhost:8080
 
 rate_limit_per_sec: 2
@@ -23,19 +24,22 @@ limitations:
     property: length
     value_num: 500
     operator: lte
-  - code: MECHANICAL_TYPES_ONLY
-    message: only ASX price thresholds, CISA KEV listing and officially reported service restoration are settled; all else is unresolved.
-  - code: DATE_REQUIRED
-    message: the event must name a date, for example "by 15 December 2026".
+  - code: SOURCED_ANSWERS_ONLY
+    message: answers come from public sources read at request time; events that are not covered, not yet held, disputed or not clearly reported are returned as unresolved.
+  - code: DATE_OR_EDITION_REQUIRED
+    message: name the year, edition or date of the event, for example "the 2024 World Series" or "by 15 December 2026".
+  - code: NO_MARGIN_JUDGEMENT
+    message: in general questions a winner is judged, not an added condition such as a margin, manner or statistic.
 
 endpoints:
   - path: /resolve
     external_path: /resolve
     method: GET
     description: >
-      EVENT_OUTCOME_RESOLUTION_GENERAL. Answers "did this happen" with outcome yes, no or unresolved, resolved_yes,
-      the date it was settled and the source URLs. Examples: "Was CVE-2026-138442 added to the CISA KEV catalog by
-      2026-12-22?", "Did Woolworths (ASX:WOW) shares close below A$38 by 18 December 2026?".
+      EVENT_OUTCOME_RESOLUTION_GENERAL. Says what the outcome of a named event was: outcome yes, no or unresolved,
+      resolved_yes, the winner and score or figure where there is one, the date it was settled and the source URLs.
+      Examples: "Who won the 2022 FIFA World Cup final?", "Did the Federal Reserve cut rates in September 2024?",
+      "Was CVE-2026-138442 added to the CISA KEV catalog by 2026-12-22?".
     intents: [EVENT_OUTCOME_RESOLUTION_GENERAL]
     params:
       query:
@@ -61,6 +65,8 @@ output_schema:
       type: string
     resolved_yes:
       type: boolean
+    winner:
+      type: string
     resolved_at:
       type: string
     sources:
@@ -94,4 +100,5 @@ intent_mapping:
       outcome: { path: outcome }
       resolved_yes: { path: resolved_yes }
       resolved_at: { path: resolved_at }
+      winner: { path: winner }
       sources: { path: sources }

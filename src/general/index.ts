@@ -1,0 +1,55 @@
+/** Routes a free-text question that none of the mechanical rules cover. Anything unsure stays unresolved. */
+import { award } from "./awards.ts";
+import { cryptoPrice } from "./crypto.ts";
+import { reportedEvent } from "./events.ts";
+import { formulaOne } from "./f1.ts";
+import { fixture } from "./fixtures.ts";
+import { unsettled, type Found } from "./found.ts";
+import { vote } from "./politics.ts";
+import { periodStart, readQuestion, type Question } from "./question.ts";
+import { rateDecision } from "./rates.ts";
+import { championship, namedContest, olympics } from "./sport.ts";
+import { launch, release } from "./tech.ts";
+import { longDay } from "./text.ts";
+import type { Get } from "./web.ts";
+
+type Route = [string, (x: Question, get: Get, today: string) => Promise<Found | null>];
+
+/** Narrowest first: each returns null when the question is not its kind. */
+const ROUTES: Route[] = [
+  ["rates", rateDecision],
+  ["crypto", cryptoPrice],
+  ["release", release],
+  ["launch", launch],
+  ["award", award],
+  ["olympics", olympics],
+  ["formula-one", formulaOne],
+  ["election", vote],
+  ["championship", championship],
+  ["fixture", fixture],
+  ["event", reportedEvent],
+  ["contest", namedContest],
+];
+
+export async function general(raw: string, get: Get, today: string, budgetMs = 18_000): Promise<Found & { route: string }> {
+  const x = readQuestion(raw);
+  const start = periodStart(x);
+  if (start && start > today) return { ...unsettled(`not happened yet: the question concerns ${longDay(start)} or later and today is ${longDay(today)}`), route: "future" };
+
+  const work = (async () => {
+    for (const [route, run] of ROUTES) {
+      try {
+        const found = await run(x, get, today);
+        if (found) return { ...found, route };
+      } catch (e) {
+        return { ...unsettled(`source unavailable: ${(e as Error).message}`), route };
+      }
+    }
+    return { ...unsettled("no source read here settles this question"), route: "none" };
+  })();
+  let timer: NodeJS.Timeout;
+  const late = new Promise<Found & { route: string }>((done) => {
+    timer = setTimeout(() => done({ ...unsettled("the sources did not answer in time; ask again"), route: "timeout" }), budgetMs);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}

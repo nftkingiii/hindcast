@@ -1,6 +1,6 @@
 # Hindcast
 
-Did the prediction come true? Hindcast settles dated predictions from public sources, cites the evidence, scores them with the Brier score and keeps a per-provider track record. No model, no API keys, no paid services.
+What was the outcome? Hindcast answers questions about specific real-world events (finals, fixtures, elections, rate decisions, awards, launches, releases, prices, court rulings, mergers) from public sources and cites them. Its speciality is settling dated predictions, scoring them with the Brier score and keeping a per-provider track record. No model, no API keys, no paid services.
 
 Telegraph intent: `EVENT_OUTCOME_RESOLUTION_GENERAL` (`GET /resolve?event=`). It fits because the question is "did this happen", its response already has `yes / no / unresolved` and `sources`, and Ahmed asked builders to use an existing intent. `FACT_CHECK_GENERAL` was the other candidate; it judges claims that are true or false now and has no notion of a deadline or an unresolved future.
 
@@ -26,7 +26,7 @@ $env:PORT = "8080"; npm start
 
 | Route | Does |
 |---|---|
-| `GET /resolve?event=` | the intent answer: `outcome`, `resolved_yes`, `resolved_at`, `sources`, `evidence`, `reason` |
+| `GET /resolve?event=` | the intent answer: `outcome`, `resolved_yes`, `winner`, `answer`, `resolved_at`, `sources`, `evidence`, `reason` |
 | `GET /score?statement=&probability=&deadline=&made_at=&source_url=` | scores one prediction without storing it |
 | `POST /predictions`, `POST /batch` | one prediction, an array, or `{provider, predictions: [...]}` (max 100); stores and scores |
 | `GET /predictions?provider=&id=` | every revision and every verdict, oldest first |
@@ -35,7 +35,30 @@ $env:PORT = "8080"; npm start
 
 The batch route accepts praman-desk's ledger shape (`{predictions: [{id, claim, p, horizon, status, outcome}]}`). Their `status` and `outcome` are ignored; Hindcast resolves on its own. Their public ledger was empty on 23 December 2026, so the row fields were read from their page's JavaScript (`/cascade.html`), not from live rows.
 
-## What can be settled
+## General routes (`/resolve` only)
+
+A question that no mechanical rule covers goes to `src/general/`. `/score`, `/predictions` and `/batch` never use these routes, so free text from Wikipedia cannot settle a scored prediction.
+
+For a "who" or "what" question, `outcome` is `yes` when the event is settled and `answer`/`winner` say who won and by what. For a proposition, `yes`/`no` says whether it is true. `resolved_yes` is absent when unresolved.
+
+| Route | Covers | Read from |
+|---|---|---|
+| `championship` | Super Bowl, World Series, NBA/WNBA/Stanley Cup finals, FIFA/cricket/rugby World Cups, UEFA finals, continental cups, FA/EFL cups, big five European league titles, tennis majors (singles), golf majors, Tour de France, Eurovision, MLS Cup, IPL; MVP where the infobox has it | the infobox of that edition's Wikipedia article |
+| `olympics` | athletics and swimming individual events, team tournaments, medal table | Wikipedia event article |
+| `formula-one` | race, sprint, drivers' and constructors' champions | Jolpica API |
+| `fixture` | one match on one day | MLB Stats API, NHL web API, otherwise the fixture list in a team's Wikipedia season article (soccer, NFL, NBA) |
+| `election` | presidential, parliamentary, mayoral and state votes; referendums | Wikipedia election infobox |
+| `rates` | Fed, ECB, Bank of England, Bank of Canada, Reserve Bank of Australia: cut, rise, hold, size, level | each bank's data service |
+| `crypto` | a price level on or by a date, or the price on a day | Bitstamp daily candles, Binance as fallback |
+| `award` | Nobel Prizes; Oscars, Golden Globes, Grammys, Emmys, BAFTA categories | Nobel API; Wikipedia ceremony article |
+| `launch` | did a named mission launch, and did it succeed | Launch Library 2 |
+| `release` | was a software version released by a date | endoflife.date, GitHub releases |
+| `event` | mergers, court rulings, laws, resignations, appointments, listings, launches, deaths | one Wikipedia sentence, quoted exactly, with a matching date |
+| `contest` | any other one-off contest whose article title is contained in the question | Wikipedia infobox |
+
+Guards: the edition is built from the year or ordinal in the question (no year, no answer); a search result is used only when its title fits the question; a margin or manner ("by more than 10 points", "on penalties") is not judged; a result the article calls disputed is left unresolved; an event after today is unresolved; absence from a source is never read as "no". All reads share an 18 second budget with a 6 second timeout and one retry each.
+
+## Mechanical rules (predictions and `/resolve`)
 
 | Type | Example wording | Evidence |
 |---|---|---|
@@ -44,7 +67,7 @@ The batch route accepts praman-desk's ledger shape (`{predictions: [{id, claim, 
 | CISA KEV | "CVE-2026-145459 will be added to CISA KEV by 22 December 2026" | KEV catalog `dateAdded` |
 | Service restored | "Online shopping will be restored by 31 December 2026" plus `source_url` | a dated page on a listed official host |
 
-Everything else is `unresolved` with `no rule for this type`. Compound conditions and two companies or CVEs in one statement are refused.
+For scored predictions everything else is `unresolved` with `no rule for this type`. Compound conditions and two companies or CVEs in one statement are refused.
 
 ## Rules
 
@@ -74,7 +97,7 @@ GET /resolve?event=Was CVE-2026-138442 added to the CISA KEV catalog by 21 Decem
 | Coles (ASX:COL) closed above $30 by 18 December 2026? | no | range A$21.25 to A$23.47 |
 | WOW will close below $30 by 31 January 2027? | unresolved | window not complete |
 | Woolworths online shopping restored by 22 December 2026? | unresolved | woolworthsgroup.com.au returned 403 |
-| Woolworths lost more than 500,000 customers? | unresolved | no rule for this type |
+| Woolworths lost more than 500,000 customers? | unresolved | no rule for this type (this row predates the general routes) |
 
 Scored predictions from the same run:
 
@@ -92,10 +115,29 @@ Scored predictions from the same run:
 | [CISA KEV JSON](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | KEV listing | CC0 1.0 ([licence](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt)) |
 | Yahoo Finance chart endpoint (`query1.finance.yahoo.com/v8/finance/chart`) | ASX daily closes | **Unofficial, undocumented endpoint. Yahoo's terms do not grant redistribution or commercial reuse.** Acceptable for a hackathon prototype; a product needs a licensed ASX price feed. Replace `closes()` in `src/sources.ts` |
 | Official organisation pages | restoration statements | each site's own terms; one sentence is quoted with its link and date |
+| [Wikipedia API](https://en.wikipedia.org/w/api.php) | finals, elections, awards, team seasons, other events | text CC BY-SA 4.0 (credit by article link); [API etiquette](https://www.mediawiki.org/wiki/API:Etiquette), descriptive User-Agent |
+| [Jolpica F1](https://github.com/jolpica/jolpica-f1) | Formula One | data CC BY-NC-SA 4.0 (**non-commercial**); anonymous rate limit |
+| [MLB Stats API](https://statsapi.mlb.com) | MLB fixtures | **undocumented**; [MLB terms](http://gdx.mlb.com/components/copyright.txt) allow individual, non-commercial, non-bulk use only |
+| `api-web.nhle.com` | NHL fixtures | **undocumented** NHL endpoint; NHL.com terms apply, no reuse licence granted |
+| [NY Fed Markets API](https://markets.newyorkfed.org/static/docs/markets-api.html) | Fed target range | New York Fed terms of use |
+| [ECB Data Portal](https://data.ecb.europa.eu/help/api/overview) | ECB deposit rate | free reuse with attribution |
+| Bank of England database CSV | Bank Rate | public download; BoE terms of use |
+| [Bank of Canada Valet](https://www.bankofcanada.ca/valet/docs) | overnight target | [BoC terms](https://www.bankofcanada.ca/terms/), attribution |
+| [RBA table F1](https://www.rba.gov.au/statistics/tables/) | cash rate target | CC BY 4.0 |
+| [Bitstamp API](https://www.bitstamp.net/api/) | daily candles | Bitstamp terms; redistribution of market data is restricted |
+| `data-api.binance.vision` | fallback candles | Binance public market data; Binance terms apply |
+| [Nobel Prize API](https://www.nobelprize.org/about/developer-zone-2/) | laureates | CC0 |
+| [Launch Library 2](https://thespacedevs.com/llapi) | launches | free tier, 15 requests an hour anonymously; attribution to The Space Devs |
+| [endoflife.date](https://endoflife.date/docs/api) | release dates | MIT |
+| [GitHub REST API](https://docs.github.com/en/rest) | releases | GitHub terms; 60 requests an hour anonymously |
+
+ESPN's scoreboard endpoints are not used: they answered this agent with 403.
+
+The market-data and league sources are suited to a prototype; check their terms before any commercial use.
 
 ## Cost
 
-One small Node process. Per question at most one upstream request (KEV is about 1.5 MB, cached 10 minutes; prices cached 5 minutes). The store is a text file capped at 50,000 lines.
+One small Node process. A mechanical rule makes at most one upstream request (KEV is about 1.5 MB, cached 10 minutes; prices cached 5 minutes); a general question makes a few, cached 10 minutes. The store is a text file capped at 50,000 lines.
 
 ## Limitations and not verified
 
@@ -103,4 +145,8 @@ One small Node process. Per question at most one upstream request (KEV is about 
 - Share closes are unadjusted for dividends. A day Yahoo returns without a close is skipped.
 - A fresh ASX close is used only once the Sydney day has ended.
 - Phrasing is matched by pattern. Unusual wording comes back unresolved.
-- Not deployed or registered, and not run against the network's scorer.
+- General answers are only as good as the article or service read. Wikipedia can be wrong, vandalised or behind.
+- Not covered: doubles and most individual sports without a one-contest article, cricket and rugby single fixtures, referendums whose article is named for an amendment number, other central banks, BAFTA-style award tables that are not read, "who did X" questions about mergers or rulings.
+- The `event` route checks that a dated sentence reports the act; it does not check extra details such as the charge or the price paid.
+- Launch Library and GitHub anonymous limits are low; past them those routes answer unresolved.
+- Not deployed or registered, and not run against the network's scorer. The general routes were tried against live sources from one Windows machine only; `api.exchange.coinbase.com` and `api.kraken.com` did not resolve there.

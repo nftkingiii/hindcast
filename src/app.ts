@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { datesIn, sydneyDay, toDay } from "./dates.ts";
+import { general } from "./general/index.ts";
 import { deadlineFrom, parseRule } from "./parse.ts";
 import { settle, type Finding } from "./resolve.ts";
 import type { Sources } from "./sources.ts";
@@ -122,9 +123,38 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
     };
   }
 
+  /** Share-price wording the price rule turned down on purpose stays turned down. */
+  function refused(event: string, sourceUrl: string | null): boolean {
+    const parsed = parseRule(event, sourceUrl ?? undefined);
+    if (parsed.rule) return false;
+    if (/compound conditions|needs a dollar threshold|one prediction per CVE/.test(parsed.why)) return true;
+    // an organisation's own service coming back is the restoration rule's job; "the cathedral reopened" is not
+    return /needs source_url|no rule for this service/.test(parsed.why) && /\b(online shopping|online orders?|e-?commerce|website|loyalty|rewards|payments?|delivery|pick ?up)\b/i.test(event);
+  }
+
+  async function generalAnswer(event: string, today: string) {
+    const found = await general(event, sources.web!, today);
+    const outcome = found.happened === null ? "unresolved" : found.happened ? "yes" : "no";
+    return {
+      event,
+      outcome,
+      ...(found.happened === null ? {} : { resolved_yes: found.happened, resolved_at: found.date }),
+      ...(found.winner ? { winner: found.winner } : {}),
+      sources: [...new Set(found.evidence.map((e) => e.url))],
+      evidence: found.evidence,
+      answer: found.answer,
+      confidence: found.confidence,
+      reason: found.reason,
+      route: found.route,
+      as_of: now().toISOString(),
+    };
+  }
+
   /** The EVENT_OUTCOME_RESOLUTION_GENERAL answer: did the event happen? */
   async function resolveEvent(event: string, sourceUrl: string | null) {
     const today = sydneyDay(now());
+    // questions no mechanical rule covers go to the general routes; scored predictions never do
+    if (sources.web && !parseRule(event, sourceUrl ?? undefined).rule && !refused(event, sourceUrl)) return generalAnswer(event, today);
     const written = datesIn(event);
     const deadline = written.length ? deadlineFrom(event, undefined, today) : null;
     const found = await find(event, sourceUrl, null, deadline);
