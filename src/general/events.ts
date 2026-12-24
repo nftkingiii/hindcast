@@ -7,7 +7,7 @@ import { unsettled, type Found } from "./found.ts";
 import type { Question } from "./question.ts";
 import { keywords } from "./sport.ts";
 import { longDay, MONTHS, sentences, words } from "./text.ts";
-import type { Get } from "./web.ts";
+import { HttpError, type Get } from "./web.ts";
 import { infobox, page, plain, search, type Page } from "./wiki.ts";
 
 type Claim = {
@@ -31,6 +31,8 @@ type Claim = {
   deep?: boolean;
   /** it happens on the day of the launch, so a launch date dates it */
   atLaunch?: boolean;
+  /** the one asked about must be the grammatical subject: "Sunak resigned from Johnson's cabinet" is not Johnson resigning */
+  subject?: boolean;
   /** an infobox field that records it, with the date it happened */
   field?: string;
 };
@@ -110,10 +112,10 @@ const CLAIMS: Claim[] = [
   { asks: /\b(ratif\w*)\b/i, done: /\bratified\b/i, undone: /\brejected\b/i },
   { asks: /\b(go on strike|strike[sd]?\b(?! down)|walk(ed)? out)\b/i, done: /\b(went on strike|(the )?strike (began|started)|began (a |their )?strike|walked out)\b/i, undone: /\b(strike was (averted|called off|cancelled))\b/i },
   { asks: /\b(record)\b/i, done: /\b(set|broke|established) (a |the )?(new )?([\w-]+ )?record\b|\bnew world record\b/i, close: true },
-  { asks: /\b(arrest\w*)\b/i, done: /\b(was|were) arrested\b/i, close: true, person: true },
-  { asks: /\b(sentenc\w*)\b/i, done: /\b(was|were) sentenced\b/i, close: true, person: true },
-  { asks: /\b(indict\w*|charged)\b/i, done: /\b(was|were) (indicted|charged)\b/i, close: true },
-  { asks: /\b(bankrupt\w*|insolven\w*|chapter 11|administration)\b/i, done: /\b(filed for (chapter \d+ )?bankruptcy|was declared bankrupt|filed for insolvency|entered administration)\b/i },
+  { asks: /\b(arrest\w*)\b/i, done: /\b(was|were) arrested\b/i, subject: true, close: true, person: true },
+  { asks: /\b(sentenc\w*)\b/i, done: /\b(was|were) sentenced\b/i, subject: true, close: true, person: true },
+  { asks: /\b(indict\w*|charged)\b/i, done: /\b(was|were) (indicted|charged)\b/i, close: true, subject: true },
+  { asks: /\b(bankrupt\w*|insolven\w*|chapter 11|administration)\b/i, done: /\b(filed for (chapter \d+ )?bankruptcy|was declared bankrupt|filed for insolvency|entered administration)\b/i, subject: true },
   { asks: /\b(approv\w*|authori[sz]\w*)\b/i, done: /\b((was|were) (approved|authori[sz]ed)|approved the)\b/i, undone: /\b((was|were) rejected|rejected the)\b/i },
   { asks: /\b(ban|bans|banned)\b/i, done: /\b((was|were|been) banned|banned the)\b/i, undone: /\b(ban was (overturned|struck down|lifted))\b/i },
   {
@@ -133,13 +135,13 @@ const CLAIMS: Claim[] = [
     field: "royal_assent",
     undone: /\b(vetoed|was defeated|failed to pass)\b/i,
   },
-  { asks: /\b(resign\w*|step\w* down|quit\w*)\b/i, done: /\b(resigned|stepped down|announced (his|her) resignation)\b/i },
-  { asks: /\b(appoint\w*|sworn in|become (the )?(ceo|chief|president|prime minister|chancellor|pope|governor|chair)\w*)\b/i, done: /\b(was appointed|was sworn in|assumed office|became (the )?|was elected)\b/i },
+  { asks: /\b(resign\w*|step\w* down|quit\w*)\b/i, done: /\b(resigned|stepped down|announced (his|her) resignation)\b/i, subject: true },
+  { asks: /\b(appoint\w*|sworn in|become (the )?(ceo|chief|president|prime minister|chancellor|pope|governor|chair)\w*)\b/i, done: /\b(was appointed|was sworn in|assumed office|became (the )?|was elected)\b/i, subject: true },
   { asks: /\b(go(es)? public|went public|ipo|list(ed)? on)\b/i, done: /\b(went public|(began|started) trading|completed its (initial public offering|ipo)|was listed|became a (publicly[ -]traded|public) company|initial public offering (on|in))\b/i },
-  { asks: /\b(withdr[ae]w\w*|drop\w* out|pull\w* out)\b/i, done: /\b(withdrew|dropped out|pulled out|(announced|ended) (his|her|the) (withdrawal|campaign|candidacy|bid))\b/i },
+  { asks: /\b(withdr[ae]w\w*|drop\w* out|pull\w* out)\b/i, done: /\b(withdrew|dropped out|pulled out|(announced|ended) (his|her|the) (withdrawal|campaign|candidacy|bid))\b/i, subject: true },
   { atLaunch: true, asks: /\b(launch\w*|release[sd]?|unveil\w*)\b/i, done: /\b(was (officially )?(launched|released|unveiled)|launched on|released on)\b/i },
   { asks: /\b(open(ed)?)\b/i, done: /\b(was (officially )?opened|opened (on|to the public))\b/i },
-  { asks: /\b(die[ds]?|death|dead)\b/i, done: /\b(died|was (killed|assassinated))\b/i, close: true, person: true },
+  { asks: /\b(die[ds]?|death|dead)\b/i, done: /\b(died|was (killed|assassinated))\b/i, subject: true, close: true, person: true },
   { asks: /\b(declare[sd]?|announce[sd]? (a )?(ceasefire|cease fire)|ceasefire|agree[sd]?|sign\w*)\b/i, done: /\b(was signed|signed (the|a|an) [^.]{0,60}(agreement|treaty|accord|ceasefire|deal)|declared)\b/i },
 ];
 
@@ -232,6 +234,12 @@ export function boxDate(box: { f: Record<string, string> } | null): { day: strin
 
 type Article = { p: Page; lead: string[]; body: string[]; box: ReturnType<typeof infobox>; when: ReturnType<typeof boxDate>; score: number };
 
+/** A refusal reads as nothing found; a source still failing after its retries must not quietly narrow the evidence. */
+const none = <T>(value: T) => (e: unknown): T => {
+  if (e instanceof HttpError && e.status < 500 && e.status !== 429) return value;
+  throw e;
+};
+
 /** Candidate articles for the whole question, the one about the event itself first. */
 export async function articlesFor(x: Question, get: Get, keys: string[], claim: Claim | undefined): Promise<Article[]> {
   const full = x.raw.replace(/[?"“”]/g, " ").replace(/^\s*(did|has|have|was|is|will|does|were|are|who|what|which|how)\b/i, " ");
@@ -248,7 +256,8 @@ export async function articlesFor(x: Question, get: Get, keys: string[], claim: 
     claim && subject && `${subject} ${claim.asks.exec(full)?.[0] ?? ""} ${x.year ?? ""}`.trim(),
     [...full.matchAll(/\b([A-Z0-9][\w-]*)/g)].map((m) => m[1]).join(" "),
   ].filter((q): q is string => !!q);
-  const found = await Promise.all([...new Set(queries)].slice(0, 5).map((q) => search(get, q, 6).catch(() => [] as string[])));
+  // three searches and four pages: more only added requests, and the source throttles them
+  const found = await Promise.all([...new Set(queries)].slice(0, 3).map((q) => search(get, q, 8).catch(none([] as string[]))));
   const ranked = new Map<string, number>();
   for (const hits of found) {
     hits.forEach((title, i) => {
@@ -263,8 +272,8 @@ export async function articlesFor(x: Question, get: Get, keys: string[], claim: 
   // the search engine knows other names ("Women's Reservation Bill") that a title does not show
   const firsts = found.slice(0, 3).flatMap((hits) => hits.filter((t) => ranked.has(t)).slice(0, 1));
   const best = [...ranked].sort((a, b) => b[1] - a[1]).map(([t]) => t);
-  const top = [...new Set([...best.slice(0, 3), ...firsts, ...best.slice(3)])].slice(0, 6).map((t) => [t, ranked.get(t)!] as const);
-  const pages = await Promise.all(top.map(([title]) => page(get, title).catch(() => null)));
+  const top = [...new Set([...best.slice(0, 2), ...firsts, ...best.slice(2)])].slice(0, 4).map((t) => [t, ranked.get(t)!] as const);
+  const pages = await Promise.all(top.map(([title]) => page(get, title).catch(none(null))));
   return pages
     .flatMap((p, i) => {
       if (!p) return [];
@@ -432,6 +441,7 @@ function hitsIn(x: Question, a: Article, claim: Claim, keys: string[], today: st
         // past the summary, the sentence has to name what is asked and date itself
         if (tier === 1 && (!own || match.named === 0)) continue;
         if (deepOnly && (tier === 0 || match.named < Math.min(2, keys.length))) continue;
+        if (claim.subject && !isSubject(x, claim, sentence, re, a.p.title, keys)) continue;
         if (claim.ordered && !inOrder(x, claim, sentence, re, a.p.title, keys)) continue;
         const when = tier === 1 ? own! : dateOf(list, i, a, x, claim, keys);
         if (!when || when.from > today) continue;
@@ -445,6 +455,42 @@ function hitsIn(x: Question, a: Article, claim: Claim, keys: string[], today: st
     }
   }
   return out.sort((p, q) => p.tier - q.tier || q.weight - p.weight);
+}
+
+/** Words that are a rank or a date rather than somebody else doing the thing. */
+const NOT_A_NAME = new Set(
+  ("prime minister president chancellor king queen pope senator governor mayor secretary judge justice general sir dr mr mrs ms ceo chief executive officer chairman chair leader former then " +
+    "january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday inc ltd plc llc corp").split(" "),
+);
+
+/** Is the one asked about the grammatical subject of the verb, alone or in a list of names? */
+function isSubject(x: Question, claim: Claim, sentence: string, re: RegExp, title: string, keys: string[]): boolean {
+  const asked = claim.asks.exec(x.raw);
+  const m = re.exec(sentence);
+  if (!asked || !m) return false;
+  const head = new Set(words(x.raw.slice(0, asked.index).replace(/['’]s\b/g, "")));
+  const subject = keys.filter((k) => head.has(k));
+  if (!subject.length) return true;
+  const before = sentence
+    .slice(0, m.index)
+    .replace(/\bU\.S\.|\bUS\b/g, "United States")
+    .replace(/\bU\.K\.|\bUK\b/g, "United Kingdom")
+    // somebody's cabinet is not that somebody
+    .replace(/[\p{L}\p{N}.-]+['’]s?(?=\s)(?<=['’]s|s['’])/gu, " ")
+    // "Truss, leader of the party, resigned"
+    .replace(/,\s+(?=[a-z])(?!and\b)[^,]{0,80},/g, " ");
+  const titled = new Set(words(title));
+  let end = -1;
+  for (const t of before.matchAll(/[\p{L}\p{N}-]+/gu)) {
+    const said = new Set(words(t[0]));
+    const itself = subject.some((k) => inText(said, new Set([...said].map(stem)), k));
+    const refers = /^(he|she|they|it)$/i.test(t[0]) && subject.some((k) => titled.has(k));
+    if (itself || refers) end = t.index + t[0].length;
+  }
+  if (end < 0) return false;
+  // names joined to it by commas or "and" share the verb; any other name after it is doing something else
+  const rest = before.slice(end).replace(/(,|\band\b|&)\s*(\p{Lu}[\p{L}\p{N}-]*\s*)+/gu, " ");
+  return [...rest.matchAll(/\b\p{Lu}[\p{L}-]*/gu)].every((n) => NOT_A_NAME.has(n[0].toLowerCase()));
 }
 
 /** For joining, leaving and failing: the right one before the verb, and the right thing after it. */

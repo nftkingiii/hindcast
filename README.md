@@ -56,7 +56,7 @@ For a "who" or "what" question, `outcome` is `yes` when the event is settled and
 | `event` | mergers, court rulings, laws, resignations, appointments, listings, launches, landings, deaths and survival, disasters, strikes, records, bankruptcies, liquidations and failures, joining and leaving a body, rules taking effect or being blocked first, arrests, approvals and bans; also takes over when a narrower route has nothing to read | one Wikipedia sentence (or the Royal Assent field), quoted exactly, from the article about the event; dated by the sentence, its neighbour or the summary box |
 | `contest` | any other one-off contest whose article title is contained in the question | Wikipedia infobox |
 
-Guards: the edition is built from the year or ordinal in the question for contest and election questions (no year, no answer; the `event` route also searches undated questions); a search result is used only when its title fits the question; a margin or manner ("by more than 10 points", "on penalties") is not judged; a result the article calls disputed is left unresolved; an event after today is unresolved; absence from a source is never read as "no". All reads share a 35 second budget with an 8 second timeout and one retry each, at most three requests to a host at a time.
+Guards: the edition is built from the year or ordinal in the question for contest and election questions (no year, no answer; the `event` route also searches undated questions); a search result is used only when its title fits the question; a margin or manner ("by more than 10 points", "on penalties") is not judged; a result the article calls disputed is left unresolved; an event after today is unresolved; absence from a source is never read as "no". A question has 80 seconds. Reads queue per host (Wikipedia and Wikidata: two at a time, 250 ms apart, at most 120 and 60 a minute), obey `Retry-After`, back off and retry a timeout, 429 or 5xx, and share and cache identical requests (Wikipedia for an hour, other sources for 10 minutes). The `event` route reads at most three searches and four articles. For resigning, withdrawing, arrests and similar, the quoted sentence must have the asked person or thing as its subject.
 
 ## Mechanical rules (predictions and `/resolve`)
 
@@ -137,7 +137,7 @@ The market-data and league sources are suited to a prototype; check their terms 
 
 ## Cost
 
-One small Node process. A mechanical rule makes at most one upstream request (KEV is about 1.5 MB, cached 10 minutes; prices cached 5 minutes); a general question makes a few, cached 10 minutes. The store is a text file capped at 50,000 lines.
+One small Node process. A mechanical rule makes at most one upstream request (KEV is about 1.5 MB, cached 10 minutes; prices cached 5 minutes); a general question makes a few, cached for 10 minutes or, from Wikipedia, an hour. The store is a text file capped at 50,000 lines.
 
 ## Limitations and not verified
 

@@ -31,10 +31,12 @@ const ROUTES: Route[] = [
   ["event", reportedEvent],
 ];
 
-export async function general(raw: string, get: Get, today: string, budgetMs = 35_000): Promise<Found & { route: string }> {
+export async function general(raw: string, get: Get, today: string, budgetMs = 80_000): Promise<Found & { route: string }> {
   const x = readQuestion(raw);
   const start = periodStart(x);
-  if (start && start > today) return { ...unsettled(`not happened yet: the question concerns ${longDay(start)} or later and today is ${longDay(today)}`), route: "future" };
+  // where something will be held is often chosen years ahead: the choice may already be made
+  const chosen = /\b(was|were|has|have|had)\b[^?]*\b(chosen|selected|picked|awarded|named|announced|confirmed|elected)\b/i.test(raw);
+  if (start && start > today && !chosen) return { ...unsettled(`not happened yet: the question concerns ${longDay(start)} or later and today is ${longDay(today)}`), route: "future" };
 
   const work = (async () => {
     // a narrow route that found nothing to read hands on to the general one; its reason is kept if that fails too
