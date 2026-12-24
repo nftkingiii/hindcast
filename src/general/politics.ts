@@ -1,5 +1,5 @@
 /** Elections and referendums, read from the result fields of the Wikipedia article on that vote. */
-import { answerFrom, resultSentence, unsettled, type Found } from "./found.ts";
+import { answerFrom, missed, resultSentence, unsettled, type Found } from "./found.ts";
 import { subjectOf, type Question } from "./question.ts";
 import { datesIn } from "../dates.ts";
 import { fold, longDay, sameName, sentences, words } from "./text.ts";
@@ -243,6 +243,6 @@ export async function vote(x: Question, get: Get, today: string): Promise<Found 
   if (!year) return unsettled("say which year's vote is meant");
   if (stateIn(x) === "Georgia" && !/\b(us|united states|state)\b/.test(x.q)) return unsettled("say whether the country Georgia or the US state is meant");
   const p = await findVote(x, get, year);
-  if (!p) return unsettled(`no article on that ${year} vote was found`);
+  if (!p) return missed(`no article on that ${year} vote was found`);
   return /referendum/i.test(p.title) ? referendumResult(x, p, today) : electionResult(x, p, today);
 }

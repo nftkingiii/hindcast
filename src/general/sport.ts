@@ -1,5 +1,5 @@
 /** Finals, championships, league titles and Olympic events: find the one article for that edition and read its infobox. */
-import { answerFrom, resultSentence, unsettled, type Found, type Result } from "./found.ts";
+import { answerFrom, missed, resultSentence, unsettled, type Found, type Result } from "./found.ts";
 import { teamsIn } from "./fixtures.ts";
 import type { Question } from "./question.ts";
 import { contestResult } from "./result.ts";
@@ -134,7 +134,7 @@ export async function fromTitles(x: Question, get: Get, titles: string[], name: 
     if (!result?.winner) return unsettled(`the article on ${name} records no winner yet`, [{ url: p.url, date: "", detail: p.title }]);
     return report(x, result, today);
   }
-  return unsettled(`no article found for ${name}`);
+  return missed(`no article found for ${name}`);
 }
 
 export function report(x: Question, r: Result, today: string): Found {

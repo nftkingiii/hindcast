@@ -3,7 +3,7 @@
  * fixture lists in a team's Wikipedia season article.
  */
 import { datesIn } from "../dates.ts";
-import { answerFrom, unsettled, type Found } from "./found.ts";
+import { answerFrom, missed, unsettled, type Found } from "./found.ts";
 import type { Question } from "./question.ts";
 import { longDay, MONTHS, sameName } from "./text.ts";
 import { getJson, type Get } from "./web.ts";
@@ -152,7 +152,7 @@ export async function fixture(x: Question, get: Get, today: string): Promise<Fou
   }
   if (!games.length && !vague) games = (await fromSeasonArticles(get, teams, day, x.q)).filter(played);
 
-  if (!games.length) return unsettled(`no match between those sides on ${longDay(day)} was found in the sources read`);
+  if (!games.length) return missed(`no match between those sides on ${longDay(day)} was found in the sources read`);
   if (games.length > 1) return unsettled(`more than one match fits on ${longDay(day)}; name the sport and both sides`);
   const g = games[0]!;
   if (!g.final) return unsettled(`the source shows no final score for ${g.away} v ${g.home} on ${longDay(day)}`, [{ url: g.url, date: day, detail: "not final" }]);

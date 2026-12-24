@@ -9,10 +9,21 @@ export class HttpError extends Error {
   }
 }
 
-export function liveGet(ttlMs = 10 * 60_000, timeoutMs = 6_000): Get {
+export function liveGet(ttlMs = 10 * 60_000, timeoutMs = 8_000): Get {
   const held = new Map<string, { at: number; value: Promise<string> }>();
+  // no more than three requests to one host at a time; Wikimedia refuses bursts
+  const busy = new Map<string, number>();
   const once = async (url: string): Promise<string> => {
     const host = new URL(url).hostname;
+    while ((busy.get(host) ?? 0) >= 3) await new Promise((r) => setTimeout(r, 50));
+    busy.set(host, (busy.get(host) ?? 0) + 1);
+    try {
+      return await read(url, host);
+    } finally {
+      busy.set(host, busy.get(host)! - 1);
+    }
+  };
+  const read = async (url: string, host: string): Promise<string> => {
     const res = await fetch(url, { headers: { "user-agent": AGENT }, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) throw new HttpError(res.status, host);
     return await res.text();
@@ -23,7 +34,7 @@ export function liveGet(ttlMs = 10 * 60_000, timeoutMs = 6_000): Get {
       return await once(url);
     } catch (e) {
       if (e instanceof HttpError && e.status < 500 && e.status !== 429) throw e;
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, e instanceof HttpError && e.status === 429 ? 3_000 : 600));
       return await once(url);
     }
   };

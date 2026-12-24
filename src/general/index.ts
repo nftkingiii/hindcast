@@ -27,25 +27,33 @@ const ROUTES: Route[] = [
   ["election", vote],
   ["championship", championship],
   ["fixture", fixture],
-  ["event", reportedEvent],
   ["contest", namedContest],
+  ["event", reportedEvent],
 ];
 
-export async function general(raw: string, get: Get, today: string, budgetMs = 18_000): Promise<Found & { route: string }> {
+export async function general(raw: string, get: Get, today: string, budgetMs = 35_000): Promise<Found & { route: string }> {
   const x = readQuestion(raw);
   const start = periodStart(x);
   if (start && start > today) return { ...unsettled(`not happened yet: the question concerns ${longDay(start)} or later and today is ${longDay(today)}`), route: "future" };
 
   const work = (async () => {
+    // a narrow route that found nothing to read hands on to the general one; its reason is kept if that fails too
+    let miss: (Found & { route: string }) | null = null;
     for (const [route, run] of ROUTES) {
+      if (miss && route !== "event") continue;
       try {
         const found = await run(x, get, today);
-        if (found) return { ...found, route };
+        if (!found) continue;
+        if (found.miss) miss = { ...found, route };
+        else if (!miss || found.happened !== null) return { ...found, route };
       } catch (e) {
-        return { ...unsettled(`source unavailable: ${(e as Error).message}`), route };
+        if (miss) break;
+        const failed = { ...unsettled(`source unavailable: ${(e as Error).message}`), route };
+        if (route === "event") return failed;
+        miss = failed;
       }
     }
-    return { ...unsettled("no source read here settles this question"), route: "none" };
+    return miss ?? { ...unsettled("no source read here settles this question"), route: "none" };
   })();
   let timer: NodeJS.Timeout;
   const late = new Promise<Found & { route: string }>((done) => {

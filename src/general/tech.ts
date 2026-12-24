@@ -1,5 +1,5 @@
 /** Rocket launches (Launch Library 2) and software releases (endoflife.date and GitHub releases). */
-import { unsettled, type Found } from "./found.ts";
+import { missed, unsettled, type Found } from "./found.ts";
 import type { Question } from "./question.ts";
 import { longDay, words } from "./text.ts";
 import { getJson, HttpError, type Get } from "./web.ts";
@@ -27,6 +27,8 @@ export function missionName(raw: string): string {
 export async function launch(x: Question, get: Get, today: string): Promise<Found | null> {
   if (!/\b(launch\w*|lift ?off|flew|fly|flight)\b/.test(x.q)) return null;
   if (!/\b(rocket|spacex|falcon|starship|artemis|crew|mission|nasa|isro|ariane|soyuz|vulcan|new glenn|new shepard|electron|long march|satellite|spacecraft|sls|flight test)\b/.test(x.q)) return null;
+  // whether it was caught, landed, docked or got somewhere is not what a launch record says
+  if (/\b(catch\w*|caught|land(s|ed|ing)?|dock\w*|recover\w*|splash\w*|booster|return\w*|safe(ly)?|crew(ed)? .*surviv\w*|deploy\w*|reach\w* (the )?(moon|mars|station))\b/.test(x.q)) return null;
   const mission = missionName(x.raw);
   if (!mission) return unsettled("name the mission or flight");
   const url = `https://ll.thespacedevs.com/2.3.0/launches/?mode=list&limit=20&search=${encodeURIComponent(mission)}`;
@@ -37,7 +39,7 @@ export async function launch(x: Question, get: Get, today: string): Promise<Foun
     return want.every((w) => have.includes(w));
   });
   const matches = named.length > 1 ? named.filter((l) => dated(x, String(l.net).slice(0, 10))) : named;
-  if (matches.length !== 1) return unsettled(matches.length ? `several launches match "${mission}"; give the mission name or date` : `no launch matching "${mission}" was found`, [{ url, date: "", detail: "Launch Library 2 search" }]);
+  if (matches.length !== 1) return missed(matches.length ? `several launches match "${mission}"; give the mission name or date` : `no launch matching "${mission}" was found`, [{ url, date: "", detail: "Launch Library 2 search" }]);
   const l = matches[0]!;
   const day = String(l.net).slice(0, 10);
   const status = String(l.status?.abbrev ?? "");

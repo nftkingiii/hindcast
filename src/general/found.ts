@@ -12,6 +12,8 @@ export type Found = {
   date?: string;
   evidence: Evidence[];
   confidence: number;
+  /** the route found nothing to read, so the general route may still try */
+  miss?: boolean;
 };
 
 export const unsettled = (reason: string, evidence: Evidence[] = []): Found => ({
@@ -21,6 +23,8 @@ export const unsettled = (reason: string, evidence: Evidence[] = []): Found => (
   evidence,
   confidence: 0,
 });
+
+export const missed = (reason: string, evidence: Evidence[] = []): Found => ({ ...unsettled(reason, evidence), miss: true });
 
 export type Result = {
   event: string;

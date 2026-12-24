@@ -222,3 +222,53 @@ test("/resolve adds winner and answer; a source failure stays a 200; predictions
   const scored = (await app({ method: "GET", path: "/score", query: new URLSearchParams({ statement: "Argentina won the 2022 FIFA World Cup final by 2022-12-19", probability: "0.9" }) })).body as any;
   assert.equal(scored.verdict, "unresolved");
 });
+
+/** A fake article: title -> [infobox, plain text], found by search. */
+const article = (title: string, text: string, box = ""): Fake => ({ search: [title], pages: { [title]: [box, text] } });
+
+test("a narrow route with nothing to read hands on to the general one", async () => {
+  const f: Fake = {
+    ...article("Starship flight test 5", "Starship flight test 5 was the fifth flight test of a SpaceX Starship, and the first catch of a returning Super Heavy booster.", "{{Infobox spaceflight\n| launch_date = {{launch date and time|2024|10|13|12|25}}\n}}"),
+    urls: [["thespacedevs", { results: [] }]],
+  };
+  const out = await ask("Did SpaceX's Starship fifth flight test successfully catch the Super Heavy booster?", f);
+  assert.equal(out.route, "event");
+  assert.equal(out.happened, true);
+});
+
+test("questions without a written date are searched, and dated by the article's summary box", async () => {
+  const bridge = article("Harbour Bridge collapse", "The main span of the Harbour Bridge collapsed after a ship struck a pier.", "{{Infobox event\n| date = {{start date|2024|3|26}}\n}}");
+  const out = await ask("Did the Harbour Bridge collapse after being struck by a ship?", bridge);
+  assert.equal(out.happened, true);
+  assert.equal(out.date, "2024-03-26");
+  assert.equal((await ask("Did the Harbour Bridge collapse in 2022?", bridge)).happened, null);
+});
+
+test("survival is answered from the deaths the article states", async () => {
+  const f = article("Coral Air Flight 77", "All 90 people aboard died in the crash of Coral Air Flight 77 on 3 May 2024.");
+  assert.equal((await ask("Did the passengers on Coral Air Flight 77 survive the crash?", f)).happened, false);
+});
+
+test("a statement about a neighbouring thing is not the answer", async () => {
+  const moon = article("Selene programme", "The second lander, Selene-3, successfully landed on the Moon on 23 August 2023.");
+  assert.equal((await ask("Did the Selene-2 lander land successfully on the Moon?", moon)).happened, null);
+  assert.equal((await ask("Did the Selene-3 lander land successfully on the Moon?", moon)).happened, true);
+  const mars = article("Orion II", "The crew of Orion II broke a record set when a rover landed on Mars in 2021.");
+  assert.equal((await ask("Will the Orion III crew land on the Moon by 2028?", mars)).happened, null);
+  const nancy = article("Nancy Quill", "Quill died in Kent on 20 August 2026.");
+  assert.equal((await ask("Did Henry Quill die before 2027?", nancy)).happened, null);
+  const court = article("Island asylum plan", "The court ruled in favour of the government on 1 June 2026.");
+  assert.equal((await ask("Did the Supreme Court rule the Island asylum plan unlawful?", court)).happened, null);
+  const run = article("Kit Rono", "In April 2023, Rono set the course record at the London Marathon.");
+  assert.equal((await ask("Did Kit Rono set a marathon world record in Chicago in 2023?", run)).happened, null);
+});
+
+test("a law is read from the sentence, or from the Royal Assent field", async () => {
+  const box = "{{Infobox UK legislation\n| short_title = Water Safety Act 2023\n| royal_assent = 26 October 2023\n}}";
+  const said = await ask("Did the UK Parliament pass the Water Safety Act in 2023?", article("Water Safety Act 2023", "The Water Safety Act 2023 is an act of the Parliament. It was passed on 26 October 2023.", box));
+  assert.equal(said.happened, true);
+  assert.match(said.answer, /"It was passed on 26 October 2023\."/);
+  const field = await ask("Did the UK Parliament pass the Water Safety Act in 2023?", article("Water Safety Act 2023", "The Water Safety Act 2023 is an act of the Parliament about water.", box));
+  assert.equal(field.happened, true);
+  assert.equal(field.date, "2023-10-26");
+});

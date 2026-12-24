@@ -53,10 +53,10 @@ For a "who" or "what" question, `outcome` is `yes` when the event is settled and
 | `award` | Nobel Prizes; Oscars, Golden Globes, Grammys, Emmys, BAFTA categories | Nobel API; Wikipedia ceremony article |
 | `launch` | did a named mission launch, and did it succeed | Launch Library 2 |
 | `release` | was a software version released by a date | endoflife.date, GitHub releases |
-| `event` | mergers, court rulings, laws, resignations, appointments, listings, launches, deaths | one Wikipedia sentence, quoted exactly, with a matching date |
+| `event` | mergers, court rulings, laws, resignations, appointments, listings, launches, landings, deaths and survival, disasters, strikes, records, bankruptcies, arrests, approvals and bans; also takes over when a narrower route has nothing to read | one Wikipedia sentence (or the Royal Assent field), quoted exactly, from the article about the event; dated by the sentence, its neighbour or the summary box |
 | `contest` | any other one-off contest whose article title is contained in the question | Wikipedia infobox |
 
-Guards: the edition is built from the year or ordinal in the question (no year, no answer); a search result is used only when its title fits the question; a margin or manner ("by more than 10 points", "on penalties") is not judged; a result the article calls disputed is left unresolved; an event after today is unresolved; absence from a source is never read as "no". All reads share an 18 second budget with a 6 second timeout and one retry each.
+Guards: the edition is built from the year or ordinal in the question for contest and election questions (no year, no answer; the `event` route also searches undated questions); a search result is used only when its title fits the question; a margin or manner ("by more than 10 points", "on penalties") is not judged; a result the article calls disputed is left unresolved; an event after today is unresolved; absence from a source is never read as "no". All reads share a 35 second budget with an 8 second timeout and one retry each, at most three requests to a host at a time.
 
 ## Mechanical rules (predictions and `/resolve`)
 
@@ -146,7 +146,7 @@ One small Node process. A mechanical rule makes at most one upstream request (KE
 - A fresh ASX close is used only once the Sydney day has ended.
 - Phrasing is matched by pattern. Unusual wording comes back unresolved.
 - General answers are only as good as the article or service read. Wikipedia can be wrong, vandalised or behind.
-- Not covered: doubles and most individual sports without a one-contest article, cricket and rugby single fixtures, referendums whose article is named for an amendment number, other central banks, BAFTA-style award tables that are not read, "who did X" questions about mergers or rulings.
+- Not covered: doubles and most individual sports without a one-contest article, cricket and rugby single fixtures, referendums whose article is named for an amendment number, other central banks, BAFTA-style award tables that are not read, "who did X" questions about mergers or rulings, how many were killed or how much was paid, verbs outside the list in `events.ts` (for example running aground or joining an organisation).
 - The `event` route checks that a dated sentence reports the act; it does not check extra details such as the charge or the price paid.
 - Launch Library and GitHub anonymous limits are low; past them those routes answer unresolved.
 - Not deployed or registered, and not run against the network's scorer. The general routes were tried against live sources from one Windows machine only; `api.exchange.coinbase.com` and `api.kraken.com` did not resolve there.
