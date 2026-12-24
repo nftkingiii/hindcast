@@ -122,6 +122,10 @@ Scored predictions from the same run:
    "reason": "WOW fall of more than 10% from A$42: A$37.32 on 2026-12-14"}
 ```
 
+## Logs
+
+Each request except `/health` is written as one line: time, method, route, query (at most 500 characters), status, milliseconds and address. Questions are therefore kept in the server log.
+
 ## Sources and terms
 
 | Source | Used for | Licence and terms |
@@ -130,6 +134,8 @@ Scored predictions from the same run:
 | Yahoo Finance chart endpoint (`query1.finance.yahoo.com/v8/finance/chart`) | ASX daily closes | **Unofficial, undocumented endpoint. Yahoo's terms do not grant redistribution or commercial reuse.** Acceptable for a hackathon prototype; a product needs a licensed ASX price feed. Replace `closes()` in `src/sources.ts` |
 | Official organisation pages | restoration statements | each site's own terms; one sentence is quoted with its link and date |
 | [Wikipedia API](https://en.wikipedia.org/w/api.php) | finals, elections, awards, team seasons, other events | text CC BY-SA 4.0 (credit by article link); [API etiquette](https://www.mediawiki.org/wiki/API:Etiquette), descriptive User-Agent |
+| [TheSportsDB](https://www.thesportsdb.com/documentation) | match results: NBA, WNBA, NFL, European football, MLS | see below; free key for testing |
+| [USGS earthquake catalogue](https://earthquake.usgs.gov/fdsnws/event/1/) | worldwide earthquake counts | US government work, public domain |
 | [Jolpica F1](https://github.com/jolpica/jolpica-f1) | Formula One | data CC BY-NC-SA 4.0 (**non-commercial**); anonymous rate limit |
 | [MLB Stats API](https://statsapi.mlb.com) | MLB fixtures | **undocumented**; [MLB terms](http://gdx.mlb.com/components/copyright.txt) allow individual, non-commercial, non-bulk use only |
 | `api-web.nhle.com` | NHL fixtures | **undocumented** NHL endpoint; NHL.com terms apply, no reuse licence granted |
@@ -145,13 +151,15 @@ Scored predictions from the same run:
 | [endoflife.date](https://endoflife.date/docs/api) | release dates | MIT |
 | [GitHub REST API](https://docs.github.com/en/rest) | releases | GitHub terms; 60 requests an hour anonymously |
 
-ESPN's scoreboard endpoints are not used: they answered this agent with 403.
+**ESPN's scoreboard JSON is not used** (checked 23 December 2026). `site.api.espn.com` answers this agent with 403, robots.txt included, and the [Disney Terms of Use](https://disneytermsofuse.com/english/) forbid automated access and commercial use without written permission. Hindcast does not change its User-Agent to get round that.
+
+**Match results** (`src/general/scoreboard.ts`) are asked first when a question names two sides: NHL and MLB from the services above, then TheSportsDB. Its free key `123` allows 30 requests a minute and one result a search. The [terms](https://www.thesportsdb.com/docs_terms_of_use.php) (read the same day) allow API use and caching, describe free use as for development and testing, and give commercial use to paid plans only: **set `SPORTSDB_KEY` to a paid key before any commercial or heavier use.** A question without a date takes the most recent completed meeting that the search returns, and the answer says so; for sides that meet several times a season that may not be the latest one. For basketball, the NFL and football, a question naming only a month can find nothing, or a later meeting than the one meant, because the free search returns one record. College games are looked up by the names as written, with little coverage.
 
 The market-data and league sources are suited to a prototype; check their terms before any commercial use.
 
 ## Cost
 
-One small Node process. A mechanical rule makes at most one upstream request (KEV is about 1.5 MB, cached 10 minutes; prices cached 5 minutes); a general question makes a few, cached for 10 minutes or, from Wikipedia, an hour. The store is a text file capped at 50,000 lines.
+One small Node process. A mechanical rule makes at most one upstream request (KEV is about 1.5 MB, cached 10 minutes; prices cached 5 minutes); a general question makes a few, cached for 10 minutes or, from Wikipedia, 6 hours. The store is a text file capped at 50,000 lines.
 
 ## Limitations and not verified
 

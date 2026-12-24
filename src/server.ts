@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createApp } from "./app.ts";
 import { liveSources } from "./sources.ts";
 import { Store } from "./store.ts";
@@ -44,7 +44,20 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
 }
 
+/** One line a request, so a question the node asked can be read back. The query is cut and kept on one line. */
+function logged(req: IncomingMessage, res: ServerResponse): void {
+  const started = Date.now();
+  res.on("finish", () => {
+    const [route = "", query = ""] = (req.url ?? "/").split(/\?(.*)/s);
+    if (route === "/health") return;
+    const ip = String(req.headers["x-real-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress).split(",")[0]!.trim();
+    const asked = [...new URLSearchParams(query)].map(([k, v]) => `${k}=${v}`).join("&");
+    console.log(`${new Date().toISOString()} ${req.method} ${route} query=${JSON.stringify(asked.slice(0, 500))} status=${res.statusCode} ms=${Date.now() - started} ip=${ip}`);
+  });
+}
+
 const server = createServer(async (req, res) => {
+  logged(req, res);
   const send = (status: number, body: unknown) => {
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(body));

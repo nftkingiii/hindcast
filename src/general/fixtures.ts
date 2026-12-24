@@ -20,13 +20,13 @@ export function teamsIn(raw: string): string[] {
     new RegExp(`${NAME}\\s+(?:vs?\\.?|versus|against|beat|beats|defeat(?:ed)?|play(?:ed)? (?:against )?|draw with|drew with|lose to|lost to|host(?:ed)?)\\s+(?:the\\s+)?${NAME}`).exec(s) ??
     new RegExp(`[Bb]etween\\s+(?:the\\s+)?${NAME}\\s+and\\s+(?:the\\s+)?${NAME}`).exec(s);
   if (pair) return [clean(pair[1]!), clean(pair[2]!)].filter(Boolean);
-  const one = new RegExp(`(?:\\bDid|\\bdid)\\s+(?:the\\s+)?${NAME}\\s+(?:win|lose|draw)\\b`).exec(s);
+  const one = new RegExp(`(?:\\bDid|\\bdid|\\bWill)\\s+(?:the\\s+)?${NAME}\\s+(?:win|lose|draw)\\b`).exec(s);
   return one ? [clean(one[1]!)] : [];
 }
 
 type Game = { home: string; away: string; homeScore: number; awayScore: number; url: string; note: string; final: boolean };
 
-async function mlb(get: Get, day: string): Promise<Game[]> {
+export async function mlb(get: Get, day: string): Promise<Game[]> {
   const url = `https://statsapi.mlb.com/api/v1/schedule?sportId=1&date=${day}`;
   const data = await getJson(get, url);
   return (data.dates?.[0]?.games ?? []).map((g: any) => ({
@@ -40,7 +40,7 @@ async function mlb(get: Get, day: string): Promise<Game[]> {
   }));
 }
 
-async function nhl(get: Get, day: string): Promise<Game[]> {
+export async function nhl(get: Get, day: string): Promise<Game[]> {
   const url = `https://api-web.nhle.com/v1/score/${day}`;
   const data = await getJson(get, url);
   const name = (t: any) => [t.placeName?.default, t.commonName?.default ?? t.name?.default].filter(Boolean).join(" ").replace(/^(.+) \1/, "$1");

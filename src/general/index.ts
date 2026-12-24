@@ -8,7 +8,9 @@ import { fixture } from "./fixtures.ts";
 import { unsettled, type Found } from "./found.ts";
 import { vote } from "./politics.ts";
 import { periodStart, readQuestion, type Question } from "./question.ts";
+import { earthquake } from "./quakes.ts";
 import { rateDecision } from "./rates.ts";
+import { scoreboard } from "./scoreboard.ts";
 import { modelReading } from "./reader.ts";
 import { championship, namedContest, olympics } from "./sport.ts";
 import { launch, release } from "./tech.ts";
@@ -19,7 +21,10 @@ type Route = [string, (x: Question, get: Get, today: string) => Promise<Found | 
 
 /** Narrowest first: each returns null when the question is not its kind. */
 const ROUTES: Route[] = [
+  // first, and it keeps a two-sided question to itself, so no other route answers a different one
+  ["score", scoreboard],
   ["rates", rateDecision],
+  ["earthquake", earthquake],
   ["crypto", cryptoPrice],
   ["release", release],
   ["launch", launch],

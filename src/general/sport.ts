@@ -151,6 +151,7 @@ export function report(x: Question, r: Result, today: string): Found {
 export async function championship(x: Question, get: Get, today: string): Promise<Found | null> {
   const c = COMPETITIONS.find((c) => c.re.test(x.q) && !c.not?.test(x.q));
   if (!c) return null;
+  if (/\b(at least|exactly|more than|fewer than)\s+(one|two|three|four|five|six|seven|\d+)\s+games?\b|\b(go to|last)\b.{0,20}\bgames\b/.test(x.q)) return unsettled("how many games a series took is not judged");
   if (/\b(mvp|most valuable player)\b/.test(x.q)) return mostValuable(x, get, c.edition(x, finalYear(x)), today);
   if (!RESULT.test(x.q) || OTHER_FACT.test(x.q) || EARLIER_ROUND.test(x.q)) return null;
   // a single league fixture is not a question about the title

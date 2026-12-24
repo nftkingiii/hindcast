@@ -1,0 +1,97 @@
+/** The scoreboard route, against responses shaped like TheSportsDB's and the NHL's. No network. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { earthquake } from "../src/general/quakes.ts";
+import { general } from "../src/general/index.ts";
+import { readQuestion } from "../src/general/question.ts";
+import { sides, whenAsked } from "../src/general/scoreboard.ts";
+import { HttpError, type Get } from "../src/general/web.ts";
+
+const TODAY = "2026-12-23";
+type Row = [home: string, away: string, hs: number | null, as: number | null, day: string, status?: string, league?: string, sport?: string];
+
+/** Answers like searchevents.php: "Home_vs_Away", filtered by &d= or &s=, one result. */
+function board(rows: Row[], asked: string[] = []): Get {
+  return async (url) => {
+    asked.push(url);
+    const u = new URL(url);
+    if (u.hostname !== "www.thesportsdb.com") throw new HttpError(404, u.hostname);
+    const hit = rows.find(([h, a, , , day]) => u.searchParams.get("e") === `${h}_vs_${a}`.replace(/ /g, "_") && (!u.searchParams.get("d") || u.searchParams.get("d") === day));
+    if (!hit) return JSON.stringify({ event: null });
+    const [strHomeTeam, strAwayTeam, intHomeScore, intAwayScore, dateEvent, strStatus = "FT", strLeague = "NBA", strSport = "Basketball"] = hit;
+    return JSON.stringify({ event: [{ strHomeTeam, strAwayTeam, intHomeScore, intAwayScore, dateEvent, strStatus, strLeague, strSport }] });
+  };
+}
+
+const PISTONS: Row = ["Detroit Pistons", "Los Angeles Lakers", 116, 121, "2026-11-08"];
+const ELCHE: Row = ["Elche", "Real Betis", 0, 2, "2026-11-08", "FT", "Spanish La Liga", "Soccer"];
+const ask = async (q: string, rows: Row[] = [PISTONS, ELCHE]) => general(q, board(rows), TODAY);
+
+test("a date without its year is the latest past one", () => {
+  assert.equal(whenAsked("Lakers at Pistons, Nov 8", TODAY).day, "2026-11-08");
+  assert.equal(whenAsked("Warriors @ Lakers, 21 Oct", TODAY).day, "2026-10-21");
+  assert.equal(whenAsked("on 30 December", TODAY).day, "2025-12-30");
+  assert.deepEqual(whenAsked("the November game", TODAY), { day: null, month: "2026-11" });
+  assert.deepEqual(whenAsked("Lakers may win", TODAY), { day: null, month: null });
+});
+
+test("nicknames, cities and ambiguity", () => {
+  const names = (q: string) => (sides(q) as { team: { name: string } }[]).map((s) => s.team.name);
+  assert.deepEqual(names("Warriors @ Lakers"), ["Golden State Warriors", "Los Angeles Lakers"]);
+  assert.deepEqual(names("Kings at Lakers total"), ["Sacramento Kings", "Los Angeles Lakers"]);
+  assert.deepEqual(names("New York City FC and Inter Miami"), ["New York City FC", "Inter Miami"]);
+  assert.equal(sides("New York against Boston"), "ambiguous");
+  assert.equal(sides("Who became prime minister?"), null);
+});
+
+test("terse, spread, total, margin, team points and status questions", async () => {
+  const cases: [string, boolean, RegExp][] = [
+    ["Lakers at Pistons, Nov 8. Who won?", true, /^Los Angeles Lakers 121, Detroit Pistons 116 \(NBA, 8 November 2026\)\.$/],
+    ["Did the Pistons beat the Lakers on Nov 8?", false, /^No\. Los Angeles Lakers 121/],
+    ["I hold the Elche -1.5 side on Elche vs Real Betis. Did Elche cover?", false, /lost by 2.*most recent/],
+    ["Settle the 220.5 total for Lakers at Pistons, Nov 8", true, /237 combined, over 220\.5/],
+    ["Lakers at Pistons, Nov 8: did the total stay under 220.5?", false, /^No\. 237 combined/],
+    ["Lakers at Pistons on Nov 8, margin 6 or more?", false, /^No\. The margin was 5/],
+    ["Did the Lakers score more than 120.5 points at the Pistons on Nov 8?", true, /Lakers scored 121/],
+    ["Elche vs Real Betis: did both teams score?", false, /one side did not score/],
+    ["Elche against Real Betis: complete or not?", true, /^Yes, finished\./],
+  ];
+  for (const [q, happened, answer] of cases) {
+    const found = await ask(q);
+    assert.equal(found.happened, happened, q);
+    assert.match(found.answer, answer, q);
+    assert.equal(found.route, "score", q);
+  }
+});
+
+test("the source's date is looked for a day either side and stated", async () => {
+  const found = await ask("Lakers at Pistons, Nov 7. Who won?");
+  assert.match(found.answer, /dates it 8 November 2026/);
+});
+
+test("an unplayed, missing or other-period match is never answered, and no other route takes it", async () => {
+  const lyon: Row = ["Lyon", "Lens", null, null, "2027-02-13", "NS", "French Ligue 1", "Soccer"];
+  const other = await ask("Result of the October 2026 Ligue 1 game between Lyon and Lens?", [lyon]);
+  assert.equal(other.happened, null);
+  assert.equal(other.route, "score");
+  const later = await ask("Lakers at Pistons, Nov 8. Who won?", [["Detroit Pistons", "Los Angeles Lakers", null, null, "2026-11-08", "NS"]]);
+  assert.equal(later.happened, null);
+  const half = await ask("Who led at half-time, Lakers at Pistons, Nov 8?");
+  assert.equal(half.happened, null);
+});
+
+test("requests stay few", async () => {
+  const asked: string[] = [];
+  await general("Lakers at Pistons, Nov 8. Who won?", board([PISTONS], asked), TODAY);
+  assert.equal(asked.length, 1);
+});
+
+test("a worldwide earthquake count, with the bound as worded", async () => {
+  const urls: string[] = [];
+  const get: Get = async (url) => (urls.push(url), JSON.stringify({ count: 0 }));
+  const q = "Was there an earthquake of magnitude greater than 7.0 anywhere in the world between October 15 and October 31, 2026 (UTC)?";
+  const found = await earthquake(readQuestion(q), get, TODAY);
+  assert.equal(found!.happened, false);
+  assert.match(urls[0]!, /starttime=2026-10-15&endtime=2026-11-01&minmagnitude=7\.01/);
+  assert.equal(await earthquake(readQuestion("Was there an earthquake in Japan on 3 May 2026?"), get, TODAY), null);
+});

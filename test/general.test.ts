@@ -75,7 +75,7 @@ test("a dated fixture: official MLB results, and a team season article", async (
   };
   const yes = await ask("Did the New York Yankees beat the Boston Red Sox on 5 July 2024?", mlb);
   assert.equal(yes.happened, true);
-  assert.match(yes.answer, /7–5/);
+  assert.match(yes.answer, /New York Yankees 7, Boston Red Sox 5/);
   const soccer: Fake = {
     search: ["2024–25 Arsenal F.C. season"],
     pages: { "2024–25 Arsenal F.C. season": ["{{football box collapsible\n| date = 16 March 2025\n| team1 = Arsenal\n| score = 1–0\n| team2 = [[Chelsea F.C.|Chelsea]]\n}}"] },

@@ -38,6 +38,7 @@ const LIMITS: Record<string, HostLimit> = {
   "en.wikipedia.org": { concurrency: 2, spacingMs: 250, perMinute: 120 },
   "www.wikidata.org": { concurrency: 2, spacingMs: 250, perMinute: 60 },
 };
+LIMITS["www.thesportsdb.com"] = { concurrency: 1, spacingMs: 2_600, perMinute: 22 }; // free key: 30 a minute
 const DEFAULT_LIMIT: HostLimit = { concurrency: 3, spacingMs: 100 };
 const CACHE_CHARS = 40_000_000;
 const STALE_MS = 24 * 60 * 60_000;
