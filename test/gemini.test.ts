@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createModel, quoted, supported, type ModelOptions, type Passage } from "../src/gemini.ts";
 import { general } from "../src/general/index.ts";
+import { passagesFor } from "../src/general/events.ts";
+import { readQuestion } from "../src/general/question.ts";
+import { liveGet } from "../src/general/web.ts";
 
 const passages: Passage[] = [{ url: "https://example.org/a", title: "Ada", text: "The deal was called off on 7 February 2022 after 2 reviews." }];
 const good = { settled: true, answer: "It was called off in February 2022.", quotes: [{ passage: 1, quote: "The deal was called off on 7 February 2022" }] };
@@ -44,12 +47,22 @@ test("without a key nothing is called", async () => {
 test("an invented quote, figure or date is dropped", async () => {
   for (const bad of [
     { ...good, quotes: [{ passage: 1, quote: "The deal was completed with great success" }] },
-    { ...good, quotes: [{ passage: 2, quote: good.quotes[0]!.quote }] },
     { ...good, quotes: [] },
     { ...good, answer: "It was called off after 5 reviews." },
     { ...good, answer: "It was called off on 9 February 2022." },
   ])
     assert.equal(await fake(() => reply(bad)).ask(), null);
+});
+
+test("a real quote under the wrong number is renumbered; shortened and spelled-out text passes", async () => {
+  const moved = await fake(() => reply({ ...good, quotes: [{ passage: 2, quote: good.quotes[0]!.quote }] })).ask();
+  assert.equal(moved?.quotes[0]!.passage, 1);
+  assert.ok(quoted("The deal was called off ... after 2 reviews", passages[0]!.text));
+  assert.ok(!quoted("after 2 reviews ... The deal was called off", passages[0]!.text), "out of order");
+  assert.ok(!quoted("The deal was never called off", passages[0]!.text));
+  assert.ok(!quoted("fell by 85 percent overall", "fell by 0.85 percent overall"));
+  assert.ok(supported("2 arms and 21 sites [1], see passage 3.", "two arms at twenty-one sites"));
+  assert.ok(!supported("3 arms", "two arms"));
 });
 
 test("a full, broken or slow model passes the question to the next, two calls at most", async () => {
@@ -108,6 +121,7 @@ const verdict = (v: string, date: string) => ({
   answer: "Nvidia abandoned the purchase.",
   quotes: [{ passage: 1, quote: "The acquisition of Arm by Nvidia was abandoned on 7 February 2022." }],
   verdict: v,
+  basis: "shown",
   date,
   winner: "",
 });
@@ -129,4 +143,30 @@ test("no date, an unsettled reading or a future question leave the rules answer"
   }
   for (const future of ["Will Nvidia complete its acquisition of Arm by 2030?", "Will Nvidia buy Arm?"]) assert.notEqual((await resolve(future, verdict("no", "2022"))).route, "model");
   assert.notEqual((await resolve("Did Nvidia buy Arm in 2026?", verdict("no", "2022-02-07"))).route, "model");
+});
+
+test("a no argued from what is missing is refused", async () => {
+  const q = "Did Nvidia complete its acquisition of Arm?";
+  const silent = { ...verdict("no", "2022"), basis: "absent" };
+  const argued = { ...verdict("no", "2022"), answer: "The passages do not indicate it was completed." };
+  const unrelated = { ...verdict("no", "2022"), quotes: [{ passage: 1, quote: "Nvidia agreed to buy Arm in 2020." }] };
+  for (const body of [silent, argued, unrelated]) assert.notEqual((await resolve(q, body)).route, "model");
+});
+
+test("a late sentence saying how it ended still reaches the reader", async () => {
+  const filler = Array.from({ length: 40 }, (_, i) => `Nvidia and Arm said in 2022 that customer number ${i} would be served by the combined business as before.`).join(" ");
+  const late = page("Nvidia–Arm deal", `Nvidia agreed to buy Arm.\n== History ==\n${filler} The planned takeover of Arm by Nvidia collapsed in February 2022.`);
+  const [first] = await passagesFor(readQuestion("Did the Nvidia acquisition of Arm go through in 2022?"), late);
+  assert.match(first!.text, /collapsed in February 2022/);
+});
+
+test("when the source asks for a long wait, an older copy of the page is used", async () => {
+  let n = 0;
+  const get = liveGet({
+    wikiTtlMs: 0,
+    fetch: (async () => (n++ ? new Response("", { status: 429, headers: { "retry-after": "1000" } }) : new Response("kept"))) as typeof fetch,
+  });
+  const url = "https://en.wikipedia.org/w/api.php?titles=A";
+  assert.equal(await get(url), "kept");
+  assert.equal(await get(url), "kept");
 });

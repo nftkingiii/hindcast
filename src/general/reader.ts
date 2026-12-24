@@ -14,13 +14,21 @@ const NEVER = new Set(["rates", "crypto", "future", "timeout"]);
 const instruction = (today: string) =>
   `Today is ${today}. The question asks whether something happened, or asks who, what or which about an event. ` +
   "Set verdict to yes if the passages show it happened as asked, within the date or period asked about; no if they show it " +
-  "did not happen then (it was rejected, abandoned, blocked, or the thing was still not so at that time); answered for a who, " +
-  "what or which question. Set settled to false and verdict to unsettled if the passages do not settle it. Never predict: if " +
+  "did not happen then; answered for a who, what or which question. Read the question in its ordinary meaning, as a person " +
+  "would: announcing a resignation or retirement counts as resigning on the day announced, and the later day it took effect " +
+  "is a detail to add. A no needs a passage that shows it did not happen (rejected, abandoned, terminated, blocked, someone " +
+  "else did it) or a later state that rules it out, quoted. Never answer no because the passages do not mention it, say it " +
+  "or confirm it: then it is unsettled. basis: shown if a quote shows the answer, absent if it rests on something missing. Set settled to false and verdict to unsettled if the passages do not settle it. Never predict: if " +
   "the period is not over and it has not happened yet, it is unsettled. answer: one or two plain sentences. date: the day, " +
   "month or year the passages give for what happened, or for a no, for the fact that shows it did not, as YYYY-MM-DD, " +
   "YYYY-MM or YYYY. winner: for a who, what or which question, the name exactly as written in a quote; otherwise empty.";
 
-const FIELDS = { verdict: { type: "string", enum: ["yes", "no", "answered", "unsettled"] }, date: { type: "string" }, winner: { type: "string" } };
+const FIELDS = { verdict: { type: "string", enum: ["yes", "no", "answered", "unsettled"] }, basis: { type: "string", enum: ["shown", "absent"] }, date: { type: "string" }, winner: { type: "string" } };
+
+/** Words a passage uses when something did not happen or could no longer: a "no" must quote one. */
+const AGAINST = /\b(not|never|no|none|neither|nor|without|abandon\w*|terminat\w*|called off|cancel\w*|scrapp\w*|withdr[ae]w\w*|reject\w*|block\w*|fail\w*|collaps\w*|fell through|struck down|set aside|vacat\w*|overturn\w*|annul\w*|halt\w*|suspend\w*|postpon\w*|delay\w*|defeat\w*|lost|denied|refus\w*|dropped|ended|still|remain\w*|instead|rather|only|until|yet to)\b|n't\b/i;
+/** A "no" argued from silence. */
+const SILENCE = /\b(passages?|sources?|text|articles?)\b[^.]{0,30}\b(do|does|did)(\s+not|n't)\b|\bno (mention|indication|evidence|information|record)\b|\bnot (mentioned|indicated|stated|confirmed|reported)\b/i;
 
 /** The last day of the period the question asks about, if it names one. */
 function periodEnd(x: Question): string | null {
@@ -39,6 +47,8 @@ function accept(x: Question, reply: Reading, passages: Passage[], today: string)
   if (!/^(19|20)\d\d(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(date) || date > today) return null;
   const end = periodEnd(x);
   if (verdict === "no" && end && end > today) return null;
+  // nothing missing from the passages shows that a thing did not happen
+  if (verdict === "no" && (reply.basis !== "shown" || SILENCE.test(reply.answer) || !reply.quotes.some((q) => AGAINST.test(q.quote)))) return null;
   if (verdict === "yes" && date.length === 10 && fits(x, { from: date, to: date }) === false) return null;
   if (verdict === "yes" && x.year && !x.day && Number(date.slice(0, 4)) !== x.year && !x.season) return null;
 

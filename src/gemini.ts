@@ -29,6 +29,8 @@ export interface ModelOptions {
   models?: string;
   timeoutMs?: number;
   retryMs?: number;
+  /** the longest a call waits for its turn before the rules answer is used instead */
+  queueMs?: number;
 }
 
 export const DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite";
@@ -47,12 +49,35 @@ const MONTH = MONTHS.join("|");
 const flat = (s: string) =>
   s.normalize("NFKC").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").trim().toLowerCase();
 
+/** Words only: punctuation and spacing differ between a page and a copy of it, the words and figures do not. */
+const bare = (s: string) => flat(s).replace(/(\d),(?=\d{3})/g, "$1").replace(/(\d)\s+%/g, "$1%").replace(/(?<!\d)\.|\.(?!\d)|[^\p{L}\p{N}%.]+/gu, " ").replace(/\s+/g, " ").trim();
+
+/** Is the quote in the passage? One shortened with "..." must have every part there, in order. */
 export function quoted(quote: string, passage: string): boolean {
-  const q = flat(quote).replace(/^["']+|["'.,;:\u2026]+$/g, "");
-  return q.length >= 15 && flat(passage).includes(q);
+  const parts = quote.split(/\.{3}|\u2026|\[\s*(?:\.{3}|\u2026)?\s*\]/).map(bare).filter(Boolean);
+  if (parts.join("").length < 15 || parts.some((p) => p.length < 8)) return false;
+  const text = ` ${bare(passage)} `;
+  let from = 0;
+  return parts.every((p) => {
+    const at = text.indexOf(` ${p} `, from);
+    from = at + p.length;
+    return at >= 0;
+  });
 }
 
 const numbers = (s: string): string[] => (s.match(/\d+(?:,\d{3})*(?:\.\d+)?/g) ?? []).map((n) => String(Number(n.replace(/,/g, ""))));
+
+const UNITS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+
+/** Figures a source spells out: "two", "twenty-one". */
+function spelled(s: string): string[] {
+  const t = flat(s);
+  const out: string[] = [];
+  for (const m of t.matchAll(new RegExp(`\\b(${TENS.join("|")})(?:[- ](${UNITS.slice(0, 9).join("|")}))?\\b`, "g"))) out.push(String((TENS.indexOf(m[1]!) + 2) * 10 + (m[2] ? UNITS.indexOf(m[2]) + 1 : 0)));
+  for (const m of t.matchAll(new RegExp(`\\b(${UNITS.join("|")})\\b`, "g"))) out.push(String(UNITS.indexOf(m[1]!) + 1));
+  return out;
+}
 
 /** Days of the year a text writes out, as "month-day". */
 function days(s: string): Set<string> {
@@ -64,35 +89,43 @@ function days(s: string): Set<string> {
   return out;
 }
 
-/** Every number and date in `said` has to be written in `source`. Citation marks like [2] are not figures. */
-export function supported(said: string, source: string): boolean {
-  let text = said.replace(/\[\d{1,2}(?:\s*,\s*\d{1,2})*\]/g, " ");
+/** The first number or date in `said` that `source` does not write, or null. Citations are not figures. */
+export function unsupported(said: string, source: string): string | null {
+  let text = said.replace(/\[\d{1,2}(?:\s*,\s*\d{1,2})*\]/g, " ").replace(/\b(passages?|sources?)\s+\d{1,2}(?:(?:\s*,\s*|\s+and\s+)\d{1,2})*\b/gi, " ");
   // "2023-04" is fine where the source names April
   const month = flat(source);
   text = text.replace(/\b(\d{4})-(0[1-9]|1[0-2])\b(?!-)/g, (all, y, m) => (month.includes(MONTHS[Number(m) - 1]!) ? y : all));
-  const have = new Set(numbers(source));
+  const have = new Set([...numbers(source), ...spelled(source)]);
   const dated = days(source);
   // 2024-03-07 may be written "7 March 2024" in the passage
   for (const d of dated) for (const part of d.split("-")) have.add(part);
-  if (![...days(text)].every((d) => dated.has(d))) return false;
-  const bare = text.replace(/\b(\d{4})-\d{2}-\d{2}\b/g, "$1");
-  return numbers(bare).every((n) => have.has(n));
+  const day = [...days(text)].find((d) => !dated.has(d));
+  if (day) return `date ${day} (month-day)`;
+  const missing = numbers(text.replace(/\b(\d{4})-\d{2}-\d{2}\b/g, "$1")).find((n) => !have.has(n));
+  return missing === undefined ? null : `figure ${missing}`;
 }
+
+export const supported = (said: string, source: string): boolean => unsupported(said, source) === null;
 
 const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : []);
 
-/** The checks a reply must pass before anyone sees it. */
-export function check(reply: Reading, question: string, passages: Passage[]): Reading | null {
-  if (!reply || typeof reply.settled !== "boolean" || typeof reply.answer !== "string" || !Array.isArray(reply.quotes)) return null;
-  if (!reply.settled) return reply;
-  if (!reply.answer.trim() || !reply.quotes.length) return null;
+/** The checks a reply must pass before anyone sees it: why it fails, or null. A misnumbered quote is renumbered. */
+export function failure(reply: Reading, question: string, passages: Passage[]): string | null {
+  if (!reply || typeof reply.settled !== "boolean" || typeof reply.answer !== "string" || !Array.isArray(reply.quotes)) return "the reply has the wrong shape";
+  if (!reply.settled) return null;
+  if (!reply.answer.trim()) return "no answer text";
+  if (!reply.quotes.length) return "no quotes";
+  const texts = passages.map((p) => `${p.title}\n${p.text}`);
   for (const q of reply.quotes) {
-    const p = passages[q?.passage - 1];
-    if (!p || typeof q.quote !== "string" || !quoted(q.quote, `${p.title}\n${p.text}`)) return null;
+    if (typeof q?.quote !== "string") return "the reply has the wrong shape";
+    if (texts[q.passage - 1] !== undefined && quoted(q.quote, texts[q.passage - 1]!)) continue;
+    const at = texts.findIndex((t) => quoted(q.quote, t));
+    if (at < 0) return `a quote of ${q.quote.length} characters is in no passage (cited as ${Number(q.passage)})`;
+    q.passage = at + 1;
   }
-  const source = [question, ...passages.map((p) => `${p.title}\n${p.text}`)].join("\n");
   const { quotes: _quotes, settled: _settled, ...said } = reply;
-  return supported(Object.values(said).flatMap(strings).join("\n"), source) ? reply : null;
+  const bad = unsupported(Object.values(said).flatMap(strings).join("\n"), [question, ...texts].join("\n"));
+  return bad && `${bad} is not in the passages or the question`;
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -106,7 +139,8 @@ export function createModel(options: ModelOptions = {}): Model {
   const models = chosen.length ? chosen : list(options.models ?? DEFAULT_MODELS);
   // the free limit is shared by the whole project, so one process stays under 12 a minute whatever it is told
   const perMinute = Math.min(11, Number(env.GEMINI_PER_MINUTE) || 10);
-  const { timeoutMs = 20_000, retryMs = 2_000 } = options;
+  // replies take a few seconds; a slow one is better handed to the next model than waited for
+  const { timeoutMs = 12_000, retryMs = 2_000, queueMs = 8_000 } = options;
 
   const cache = new Map<string, Reading>();
   const inflight = new Map<string, Promise<Reading | null>>();
@@ -116,17 +150,25 @@ export function createModel(options: ModelOptions = {}): Model {
 
   /** A turn in the queue: two at a time and no more than the limit in any minute. */
   async function turn(deadline: number): Promise<boolean> {
+    const until = Math.min(deadline - 1_000, Date.now() + queueMs);
     for (;;) {
       const now = Date.now();
       starts = starts.filter((t) => now - t < 60_000);
       if (deadline - now < 1_000) return false;
+      if (now > until) {
+        console.warn("gemini: no turn in time, using the rules answer");
+        return false;
+      }
       if (active < 2 && starts.length < perMinute) {
         active++;
         starts.push(now);
         return true;
       }
       // the minute is used up and will not free in time
-      if (starts.length >= perMinute && starts[0]! + 60_000 > deadline - 1_000) return false;
+      if (starts.length >= perMinute && starts[0]! + 60_000 > until) {
+        console.warn("gemini: the minute's calls are used, using the rules answer");
+        return false;
+      }
       await wait(100);
     }
   }
@@ -215,8 +257,10 @@ export function createModel(options: ModelOptions = {}): Model {
       if (cache.size >= 500) cache.delete(cache.keys().next().value!);
       cache.set(id, reply);
     }
-    const checked = check(reply, question, passages);
-    if (!checked) console.warn("gemini: reply failed the quote or figure check");
-    return checked;
+    // a copy, as a misnumbered quote is corrected in place
+    const copy = structuredClone(reply);
+    const why = failure(copy, question, passages);
+    if (why) console.warn(`gemini: reply dropped, ${why}`);
+    return why ? null : copy;
   };
 }

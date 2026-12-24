@@ -40,6 +40,7 @@ const LIMITS: Record<string, HostLimit> = {
 };
 const DEFAULT_LIMIT: HostLimit = { concurrency: 3, spacingMs: 100 };
 const CACHE_CHARS = 40_000_000;
+const STALE_MS = 24 * 60 * 60_000;
 
 type Host = { active: number; last: number; until: number; starts: number[] };
 
@@ -55,7 +56,7 @@ function retryAfter(value: string | null): number {
 }
 
 export function liveGet(options: GetOptions = {}): Get {
-  const { ttlMs = 10 * 60_000, wikiTtlMs = 60 * 60_000, timeoutMs = 10_000, budgetMs = 70_000, attempts = 5, backoffMs = 1_000 } = options;
+  const { ttlMs = 10 * 60_000, wikiTtlMs = 6 * 60 * 60_000, timeoutMs = 10_000, budgetMs = 70_000, attempts = 5, backoffMs = 1_000 } = options;
   const limits = { ...LIMITS, ...options.limits };
   const hosts = new Map<string, Host>();
   const cache = new Map<string, { at: number; body: string }>();
@@ -93,6 +94,7 @@ export function liveGet(options: GetOptions = {}): Get {
       try {
         const res = await (options.fetch ?? fetch)(url, { headers: { "user-agent": AGENT }, signal: AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, deadline - Date.now()))) });
         if (res.status === 429 || res.status === 503) {
+          console.warn(`${name} returned ${res.status}, retry-after ${res.headers.get("retry-after") ?? "not given"}`);
           // everyone queued for this host waits, not only this request
           host.until = Math.max(host.until, Date.now() + (retryAfter(res.headers.get("retry-after")) || pause * 2));
           pause = 0;
@@ -130,6 +132,13 @@ export function liveGet(options: GetOptions = {}): Get {
     if (shared) return shared;
     const mine = request(url)
       .then((body) => (keep(url, body), body))
+      // a source that cannot be asked just now: an older copy of the same page is better than no answer
+      .catch((e) => {
+        const old = cache.get(url);
+        const refused = e instanceof HttpError && e.status < 500 && e.status !== 429;
+        if (old && !refused && Date.now() - old.at < STALE_MS) return old.body;
+        throw e;
+      })
       .finally(() => inflight.delete(url));
     inflight.set(url, mine);
     return mine;
