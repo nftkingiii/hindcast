@@ -133,7 +133,7 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
   }
 
   async function generalAnswer(event: string, today: string) {
-    const found = await general(event, sources.web!, today);
+    const found = await general(event, sources.web!, today, undefined, sources.model);
     const outcome = found.happened === null ? "unresolved" : found.happened ? "yes" : "no";
     return {
       event,

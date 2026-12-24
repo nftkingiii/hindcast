@@ -537,6 +537,30 @@ const verdict = (x: Question, p: Page, holds: boolean, inTime: boolean, quote: s
   return { happened, answer: `${happened ? "Yes" : "No"}. ${p.title}: "${quote}"`, reason: `the article states: "${quote}"`, date, evidence: [{ url: p.url, date, detail: `"${quote}"` }], confidence: 0.75 };
 };
 
+/** The parts of the candidate articles that bear on a question, for a reader: the summary, then sentences naming it. */
+export async function passagesFor(x: Question, get: Get): Promise<{ url: string; title: string; text: string }[]> {
+  const claim = CLAIMS.find((c) => c.asks.test(x.raw));
+  const keys = keyWords(x, claim);
+  if (!keys.length) return [];
+  const articles = await articlesFor(x, get, keys, claim);
+  return articles.slice(0, 4).map((a) => {
+    const lead = a.lead.join(" ").slice(0, 1800);
+    const named = a.body
+      .map((s, i) => ({ s, i, n: keys.filter((k) => words(s).includes(k)).length + (x.year && s.includes(String(x.year)) ? 1 : 0) + (claim && (claim.done.test(s) || claim.undone?.test(s)) ? 2 : 0) }))
+      .filter((r) => r.n >= 2)
+      .sort((p, q) => q.n - p.n)
+      .slice(0, 12)
+      .sort((p, q) => p.i - q.i)
+      .map((r) => r.s);
+    const box = a.box ? Object.entries(a.box.f).map(([k, v]) => [k, plain(v)] as const).filter(([k, v]) => v && v.length <= 80 && !/image|caption|map|alt|logo|url|website/.test(k)).slice(0, 14) : [];
+    return {
+      url: a.p.url,
+      title: a.p.title,
+      text: [lead, named.join(" ").slice(0, 2200), box.length ? `Summary box: ${box.map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join("; ")}` : ""].filter(Boolean).join("\n"),
+    };
+  });
+}
+
 export async function reportedEvent(x: Question, get: Get, today: string): Promise<Found | null> {
   const claim = CLAIMS.find((c) => c.asks.test(x.raw));
   const keys = keyWords(x, claim);

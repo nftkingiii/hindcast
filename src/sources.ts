@@ -9,10 +9,13 @@ export interface Sources {
   page(url: string): Promise<Page>;
   /** reader for the general /resolve routes; without it only the mechanical rules answer */
   web?: Get;
+  /** optional reader for the general routes; without a key it answers nothing */
+  model?: Model;
 }
 
 import { sydneyDay, toDay } from "./dates.ts";
 import { liveGet, type Get } from "./general/web.ts";
+import { createModel, type Model } from "./gemini.ts";
 
 export const KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 const AGENT = "Mozilla/5.0 (compatible; hindcast/0.1)";
@@ -120,5 +123,5 @@ export function liveSources(extraHosts: string[] = []): Sources {
     throw new Error("too many redirects");
   });
 
-  return { closes: (t, from) => chart(`${t}|${from}`), kev: () => catalog("kev"), page: (u) => pages(u), web: liveGet() };
+  return { closes: (t, from) => chart(`${t}|${from}`), kev: () => catalog("kev"), page: (u) => pages(u), web: liveGet(), model: createModel() };
 }

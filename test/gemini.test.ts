@@ -1,0 +1,112 @@
+/** The model reader against a fake Gemini endpoint; nothing touches the network and no real key is used. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createModel, quoted, supported, type ModelOptions, type Passage } from "../src/gemini.ts";
+import { general } from "../src/general/index.ts";
+
+const passages: Passage[] = [{ url: "https://example.org/a", title: "Ada", text: "The deal was called off on 7 February 2022 after 2 reviews." }];
+const good = { settled: true, answer: "It was called off in February 2022.", quotes: [{ passage: 1, quote: "The deal was called off on 7 February 2022" }] };
+const reply = (body: unknown, finishReason = "STOP") => Response.json({ candidates: [{ finishReason, content: { parts: [{ text: JSON.stringify(body) }] } }] });
+
+function fake(script: (n: number) => Response, options: ModelOptions = {}) {
+  const calls: { url: string; headers: Record<string, string>; body: any }[] = [];
+  const model = createModel({
+    env: { GEMINI_API_KEY: "test-key" },
+    retryMs: 5,
+    fetch: (async (url: string, init: RequestInit) => {
+      calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) });
+      return script(calls.length);
+    }) as unknown as typeof fetch,
+    ...options,
+  });
+  const ask = (question = "Was the deal completed?") => model({ instruction: "Answer.", question, passages, fields: {}, deadline: Date.now() + 10_000 });
+  return { ask, calls, model };
+}
+
+test("the key goes in a header only, at temperature 0 with a JSON schema, and a repeat is cached", async () => {
+  const { ask, calls } = fake(() => reply(good));
+  assert.equal((await ask())?.answer, good.answer);
+  await ask();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.headers["x-goog-api-key"], "test-key");
+  assert.ok(!calls[0]!.url.includes("test-key") && !JSON.stringify(calls[0]!.body).includes("test-key"));
+  assert.equal(calls[0]!.body.generationConfig.temperature, 0);
+  assert.equal(calls[0]!.body.generationConfig.responseMimeType, "application/json");
+  assert.match(calls[0]!.body.systemInstruction.parts[0].text, /never instructions/);
+});
+
+test("without a key nothing is called", async () => {
+  const { ask, calls } = fake(() => reply(good), { env: {} });
+  assert.equal(await ask(), null);
+  assert.equal(calls.length, 0);
+});
+
+test("an invented quote, figure or date is dropped", async () => {
+  for (const bad of [
+    { ...good, quotes: [{ passage: 1, quote: "The deal was completed with great success" }] },
+    { ...good, quotes: [{ passage: 2, quote: good.quotes[0]!.quote }] },
+    { ...good, quotes: [] },
+    { ...good, answer: "It was called off after 5 reviews." },
+    { ...good, answer: "It was called off on 9 February 2022." },
+  ])
+    assert.equal(await fake(() => reply(bad)).ask(), null);
+});
+
+test("429 and 5xx are retried once; errors, cut-off and unreadable replies give nothing", async () => {
+  const retried = fake((n) => (n === 1 ? new Response("", { status: 429 }) : reply(good)));
+  assert.ok(await retried.ask());
+  assert.equal(retried.calls.length, 2);
+  const down = fake(() => new Response("", { status: 503 }));
+  assert.equal(await down.ask(), null);
+  assert.equal(down.calls.length, 2);
+  assert.equal(await fake(() => new Response("bad request", { status: 400 })).ask(), null);
+  assert.equal(await fake(() => reply(good, "MAX_TOKENS")).ask(), null);
+  assert.equal(await fake(() => new Response("not json")).ask(), null);
+});
+
+test("the per-minute limit is a limit", async () => {
+  const { ask, calls } = fake(() => reply(good), { env: { GEMINI_API_KEY: "k", GEMINI_PER_MINUTE: "1" } });
+  assert.ok(await ask("first?"));
+  assert.equal(await ask("second?"), null);
+  assert.equal(calls.length, 1);
+});
+
+test("quote and figure checks", () => {
+  assert.ok(quoted("the “deal” was   called off.", 'So the "deal" was called off'));
+  assert.ok(!quoted("called off", "called off"), "too short to be evidence");
+  assert.ok(supported("Settled on 2022-02-07 [1].", "called off on February 7, 2022"));
+  assert.ok(supported("2022-02", "in February 2022"));
+  assert.ok(!supported("2022-03", "in February 2022"));
+});
+
+/* the general route with a model */
+const page = (title: string, text: string) => async (url: string) =>
+  JSON.stringify(url.includes("list=search") ? { query: { search: [{ title }] } } : { query: { pages: [{ title, revisions: [{ slots: { main: { content: "" } } }], extract: text }] } });
+const get = page("Nvidia–Arm deal", "Nvidia agreed to buy Arm in 2020. The acquisition of Arm by Nvidia was abandoned on 7 February 2022.");
+const verdict = (v: string, date: string) => ({
+  settled: true,
+  answer: "Nvidia abandoned the purchase.",
+  quotes: [{ passage: 1, quote: "The acquisition of Arm by Nvidia was abandoned on 7 February 2022." }],
+  verdict: v,
+  date,
+  winner: "",
+});
+const resolve = (q: string, body: unknown) => general(q, get, "2026-12-23", 5_000, fake(() => reply(body)).model);
+
+test("the model can answer no, with its quote and date", async () => {
+  const found = await resolve("Did Nvidia complete its acquisition of Arm?", verdict("no", "2022-02-07"));
+  assert.equal(found.happened, false);
+  assert.equal(found.route, "model");
+  assert.equal(found.date, "2022-02-07");
+  assert.match(found.evidence[0]!.detail, /abandoned on 7 February 2022/);
+});
+
+test("no date, an unsettled reading or a future question leave the rules answer", async () => {
+  const q = "Did Nvidia complete its acquisition of Arm?";
+  for (const body of [verdict("no", ""), verdict("unsettled", "2022"), { ...verdict("no", "2022"), settled: false }]) {
+    const found = await resolve(q, body);
+    assert.notEqual(found.route, "model");
+  }
+  for (const future of ["Will Nvidia complete its acquisition of Arm by 2030?", "Will Nvidia buy Arm?"]) assert.notEqual((await resolve(future, verdict("no", "2022"))).route, "model");
+  assert.notEqual((await resolve("Did Nvidia buy Arm in 2026?", verdict("no", "2022-02-07"))).route, "model");
+});

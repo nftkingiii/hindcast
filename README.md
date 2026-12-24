@@ -1,6 +1,6 @@
 # Hindcast
 
-What was the outcome? Hindcast answers questions about specific real-world events (finals, fixtures, elections, rate decisions, awards, launches, releases, prices, court rulings, mergers) from public sources and cites them. Its speciality is settling dated predictions, scoring them with the Brier score and keeping a per-provider track record. No model, no API keys, no paid services.
+What was the outcome? Hindcast answers questions about specific real-world events (finals, fixtures, elections, rate decisions, awards, launches, releases, prices, court rulings, mergers) from public sources and cites them. Its speciality is settling dated predictions, scoring them with the Brier score and keeping a per-provider track record. It runs on rules with no keys; an optional Google Gemini reader can answer general questions (free tier, or paid).
 
 Telegraph intent: `EVENT_OUTCOME_RESOLUTION_GENERAL` (`GET /resolve?event=`). It fits because the question is "did this happen", its response already has `yes / no / unresolved` and `sources`, and Ahmed asked builders to use an existing intent. `FACT_CHECK_GENERAL` was the other candidate; it judges claims that are true or false now and has no notion of a deadline or an unresolved future.
 
@@ -57,6 +57,20 @@ For a "who" or "what" question, `outcome` is `yes` when the event is settled and
 | `contest` | any other one-off contest whose article title is contained in the question | Wikipedia infobox |
 
 Guards: the edition is built from the year or ordinal in the question for contest and election questions (no year, no answer; the `event` route also searches undated questions); a search result is used only when its title fits the question; a margin or manner ("by more than 10 points", "on penalties") is not judged; a result the article calls disputed is left unresolved; an event after today is unresolved; absence from a source is never read as "no". A question has 80 seconds. Reads queue per host (Wikipedia and Wikidata: two at a time, 250 ms apart, at most 120 and 60 a minute), obey `Retry-After`, back off and retry a timeout, 429 or 5xx, and share and cache identical requests (Wikipedia for an hour, other sources for 10 minutes). The `event` route reads at most three searches and four articles. For resigning, withdrawing, arrests and similar, the quoted sentence must have the asked person or thing as its subject.
+
+## Model reader (optional)
+
+With `GEMINI_API_KEY` set, a general question that would be unresolved, or answered from a quoted sentence, is also put to Gemini with the retrieved article passages. It may answer yes, no or a name, never for a period that has not ended, and needs a date. Rates and prices, the mechanical rules and all scoring never use it. If the model cannot settle a question, the rules answer stands. Every quote must appear in its passage, and every number and date in the answer must appear in the passages or the question; otherwise the reply is dropped and the rules answer is returned. The same happens with no key, a rate limit or an error. Passages are sent as data, with an instruction to ignore anything in them that asks for action.
+
+| Variable | Meaning |
+| --- | --- |
+| `GEMINI_API_KEY` | from the environment only; sent in the `x-goog-api-key` header |
+| `GEMINI_MODEL` | default `gemini-3.5-flash-lite` |
+| `GEMINI_PER_MINUTE` | calls a minute, default 10 |
+
+Temperature 0, JSON output with a schema, 25 s timeout, one retry on 429 or 5xx, two calls at a time, cache by question and passages.
+
+**Terms and cost** (Gemini API Additional Terms, read December 2026): on the unpaid tier Google may use submitted text to improve its products and human reviewers may read it; the paid tier does not. Users must be 18 or over, use is for business or professional purposes, and serving users in the EEA, Switzerland or the UK requires the paid tier. The free tier's limits for this model are not published on the pages read; check them in AI Studio.
 
 ## Mechanical rules (predictions and `/resolve`)
 

@@ -9,7 +9,8 @@ description: >
   championships and dated fixtures, elections and referendums, central bank rate decisions, awards, rocket launches,
   software releases, crypto price levels, mergers, court rulings and laws. Also settles ASX share-price thresholds,
   CISA KEV listings and officially reported service restoration. Anything the sources do not settle is returned as
-  unresolved with the reason. No model and no API keys.
+  unresolved with the reason. A language model (Google Gemini) may read the retrieved
+  passages and write the answer; its quotes are checked against the source, and it falls back to rules.
 base_url: http://localhost:8080
 
 rate_limit_per_sec: 2
@@ -30,6 +31,11 @@ limitations:
     message: name the year, edition or date of the event, for example "the 2024 World Series" or "by 15 December 2026"; contests and elections need one.
   - code: NO_MARGIN_JUDGEMENT
     message: in general questions a winner is judged, not an added condition such as a margin, manner or statistic.
+  - code: MODEL_READER
+    message: >
+      Question text and retrieved passages are sent to Google's Gemini API. On its free tier Google may use them to
+      improve its products and people may review them, so do not send anything confidential or personal. A model can
+      misread a passage even when the quote from it is exact.
 
 endpoints:
   - path: /resolve

@@ -1,4 +1,5 @@
 /** Routes a free-text question that none of the mechanical rules cover. Anything unsure stays unresolved. */
+import type { Model } from "../gemini.ts";
 import { award } from "./awards.ts";
 import { cryptoPrice } from "./crypto.ts";
 import { reportedEvent } from "./events.ts";
@@ -8,6 +9,7 @@ import { unsettled, type Found } from "./found.ts";
 import { vote } from "./politics.ts";
 import { periodStart, readQuestion, type Question } from "./question.ts";
 import { rateDecision } from "./rates.ts";
+import { modelReading } from "./reader.ts";
 import { championship, namedContest, olympics } from "./sport.ts";
 import { launch, release } from "./tech.ts";
 import { longDay } from "./text.ts";
@@ -31,7 +33,8 @@ const ROUTES: Route[] = [
   ["event", reportedEvent],
 ];
 
-export async function general(raw: string, get: Get, today: string, budgetMs = 80_000): Promise<Found & { route: string }> {
+export async function general(raw: string, get: Get, today: string, budgetMs = 80_000, model?: Model): Promise<Found & { route: string }> {
+  const started = Date.now();
   const x = readQuestion(raw);
   const start = periodStart(x);
   // where something will be held is often chosen years ahead: the choice may already be made
@@ -61,5 +64,12 @@ export async function general(raw: string, get: Get, today: string, budgetMs = 8
   const late = new Promise<Found & { route: string }>((done) => {
     timer = setTimeout(() => done({ ...unsettled("the sources did not answer in time; ask again"), route: "timeout" }), budgetMs);
   });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  const rules = await Promise.race([work, late]).finally(() => clearTimeout(timer));
+  if (!model) return rules;
+  // the node waits 90 seconds, so the reading has to be in by 85 whatever the sources took
+  const deadline = started + 85_000;
+  let cut: NodeJS.Timeout;
+  const tooLate = new Promise<null>((done) => (cut = setTimeout(done, Math.max(0, deadline - Date.now()), null)));
+  const read = await Promise.race([modelReading(x, rules, get, model, today, deadline).catch(() => null), tooLate]).finally(() => clearTimeout(cut));
+  return read ?? rules;
 }
