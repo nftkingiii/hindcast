@@ -466,8 +466,8 @@ function inOrder(x: Question, claim: Claim, sentence: string, re: RegExp, title:
   const after = sentence.slice(m.index + m[0].length, m.index + m[0].length + 90);
   if (subject.length && !subject.some((k) => there(before, k)) && !(/\b(it|the country|the company|the bank|the firm)\b/i.test(before) && subject.every((k) => there(title, k)))) return false;
   if (!object.length) return true;
-  // joining NATO's Partnership for Peace, or a NATO-led mission, is not joining NATO
-  if (object.some((k) => new RegExp(`\\b${k}\\)?(['’]s\\b|-led\\b| (partnership|programme|program|mission|force|summit))`, "i").test(after))) return false;
+  // joining NATO's Partnership for Peace, or the European Union Customs Union, is not joining the body itself
+  if (object.some((k) => new RegExp(`\\b${k}\\)?(['’]s\\b|-led\\b| (partnership|programme|program|mission|force|summit|customs union|single market|economic area|court))`, "i").test(after))) return false;
   return object.some((k) => there(after, k));
 }
 

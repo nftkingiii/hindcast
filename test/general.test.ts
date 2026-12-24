@@ -283,6 +283,7 @@ test("joining and leaving: the right member, the right body, and never without a
   assert.equal((await ask("Did Norland join the European Union?", article("Norland and the European Union", "Norland became an associate member of the European Union in 1963."))).happened, null);
   assert.equal((await ask("Did Sudland join NATO?", article("Sudland–NATO relations", "Norland joined NATO in 2023, and Sudland took note."))).happened, null);
   assert.equal((await ask("Did Norland join NATO?", article("Norland–NATO relations", "Norland joined NATO."))).happened, null);
+  assert.equal((await ask("Will Norland join the European Union before 2030?", article("Norland and the European Union", "Norland joined the European Union Customs Union in 1995."))).happened, null);
   const left = article("Qland and OPEC", "Qland left OPEC on 1 January 2019.");
   assert.equal((await ask("Did Qland leave OPEC in January 2019?", left)).happened, true);
 });
