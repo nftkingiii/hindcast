@@ -226,7 +226,7 @@ async function officialMonth(get: Get, pool: "nhl" | "mlb", month: string, names
 }
 
 /** The match asked about, or why there is none to report. */
-async function lookUp(get: Get, pool: Pool | null, order: [string, string], fixed: boolean, when: When, today: string): Promise<Match | string> {
+async function lookUp(get: Get, pool: Pool | null, order: [string, string], fixed: boolean, when: When, today: string, date: number | null): Promise<Match | string> {
   const fits = (m: Match & { sport: string }) => between(m, order) && (!pool || (m.sport === POOL_SPORT[pool][0] && POOL_SPORT[pool][1].test(m.league)));
   const [home, away] = order;
   const orders: [string, string][] = [
@@ -268,7 +268,7 @@ async function lookUp(get: Get, pool: Pool | null, order: [string, string], fixe
     const all: Match[] = [];
     for (const [h, a] of orders) all.push(...(await sportsdb(get, h, a, `&s=${season}`)).filter(fits));
     const played = all
-      .filter((m) => m.state === "final" && m.day < today && (!when.month || m.day.startsWith(when.month)))
+      .filter((m) => m.state === "final" && m.day < today && (!when.month || m.day.startsWith(when.month)) && (!date || Number(m.day.slice(8)) === date))
       .sort((a, b) => b.day.localeCompare(a.day));
     if (played[0]) return played[0];
     if (when.month) break;
@@ -371,9 +371,16 @@ export function verdict(x: Question, m: Match, asked: [Side, Side] | null, names
     return { happened: !winner, lead: winner ? "No, it was not a draw." : "Yes, it was a draw." };
 
   // a yes-or-no about one side winning or losing
+  const undefeated = /\b(avoid\w* (?:a )?(?:defeat|losing|loss)|unbeaten|not lose)\b/.exec(lower);
+  const subjectOfIt = undefeated && before(undefeated.index);
+  if (subjectOfIt) {
+    const yes = of(subjectOfIt) >= other(subjectOfIt);
+    return { happened: yes, lead: yes ? "Yes." : "No." };
+  }
   const favour = /\b(?:win|victory) for /.exec(lower);
   const verb = /\b(beat|beats|defeat|defeats|defeated|win|won|wins|victory|prevail\w*|lose|loses|lost)\b/.exec(lower);
-  const yesNo = favour || (verb && (/\b(did|will|has|have|was|is|can|whether|if|to)\b/.test(lower.slice(0, verb.index)) || /\?\s*$/.test(x.raw))) ;
+  const market = /\bP1\b[\s\S]*\bP2\b/.test(x.raw);
+  const yesNo = market || favour || (verb && (/\b(did|will|has|have|was|is|can|whether|if|to)\b/.test(lower.slice(0, verb.index)) || /\?\s*$/.test(x.raw))) ;
   const open = /\bwho\b|\bwhich (team|side|club)\b|\bwhat (was|were|is) the (result|score|final)/.test(lower) && !/\b(yes or no|resolve (it )?yes)\b/.test(lower);
   if (yesNo && !open) {
     const subject = favour ? after(favour.index) : (before(verb!.index) ?? null);
@@ -381,7 +388,8 @@ export function verdict(x: Question, m: Match, asked: [Side, Side] | null, names
       const losing = !favour && /^(lose|loses|lost)$/.test(verb![1]!);
       const yes = (losing ? of(subject) < other(subject) : of(subject) > other(subject)) !== /\b(fail\w* to|not) (beat|win|defeat)/.test(lower);
       const did = of(subject) > other(subject) ? "won" : of(subject) < other(subject) ? "lost" : "drew";
-      return { happened: yes, lead: yes ? "Yes." : did === "drew" ? "No, a draw." : "No." };
+      const lead = yes ? "Yes." : did === "drew" ? "No, a draw." : "No.";
+      return { happened: yes, lead: market ? `${yes ? "P1" : "P2"}. ${lead}` : lead };
     }
   }
   if (/\b(finished|over\b(?! \d)|complete\w*|been played|status|ended)\b/.test(lower)) return { happened: true, lead: "Yes, finished." };
@@ -411,9 +419,11 @@ export async function scoreboard(x: Question, get: Get, today: string): Promise<
   const unit = UNIT[pool ?? (/basketball|ncaab/i.test(x.raw) ? "nba" : "nfl")]!;
   if (when.day && when.day > today) return unsettled(`${longDay(when.day)} has not come yet`);
 
+  // "on the 7th": the month is not said, so only a meeting on that day of a month will do
+  const nth = when.day || when.month ? null : /\bon the (\d{1,2})(?:st|nd|rd|th)\b/i.exec(x.raw);
   let match: Match | string;
   try {
-    match = await lookUp(get, pool, order, awayFirst || homeFirst || pool === "soccer", when, today);
+    match = await lookUp(get, pool, order, awayFirst || homeFirst || pool === "soccer", when, today, nth ? Number(nth[1]) : null);
   } catch (e) {
     match = `the scoreboard could not be read: ${(e as Error).message}`;
   }

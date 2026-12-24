@@ -95,3 +95,13 @@ test("a worldwide earthquake count, with the bound as worded", async () => {
   assert.match(urls[0]!, /starttime=2026-10-15&endtime=2026-11-01&minmagnitude=7\.01/);
   assert.equal(await earthquake(readQuestion("Was there an earthquake in Japan on 3 May 2026?"), get, TODAY), null);
 });
+
+test("unbeaten, a P1 or P2 market, and a day given without its month", async () => {
+  const avoid = await ask("Lakers at Pistons, Nov 8: did the Pistons avoid defeat?");
+  assert.equal(avoid.happened, false);
+  assert.match(avoid.answer, /^No\./);
+  const market = await ask("UMA proposal: resolve market 'Los Angeles Lakers beat Detroit Pistons, Nov 8' to P1 (Yes) or P2 (No).");
+  assert.match(market.answer, /^P1\. Yes\./);
+  const other = await ask("Which side won Lakers vs Pistons on the 7th?");
+  assert.equal(other.happened, null);
+});
