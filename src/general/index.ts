@@ -33,7 +33,7 @@ const ROUTES: Route[] = [
   ["event", reportedEvent],
 ];
 
-export async function general(raw: string, get: Get, today: string, budgetMs = 80_000, model?: Model): Promise<Found & { route: string }> {
+export async function general(raw: string, get: Get, today: string, budgetMs = 55_000, model?: Model): Promise<Found & { route: string }> {
   const started = Date.now();
   const x = readQuestion(raw);
   const start = periodStart(x);
@@ -66,8 +66,8 @@ export async function general(raw: string, get: Get, today: string, budgetMs = 8
   });
   const rules = await Promise.race([work, late]).finally(() => clearTimeout(timer));
   if (!model) return rules;
-  // the node waits 90 seconds, so the reading has to be in by 85 whatever the sources took
-  const deadline = started + 85_000;
+  // the whole answer stays within about a minute, well inside the node's 90 seconds
+  const deadline = started + 60_000;
   let cut: NodeJS.Timeout;
   const tooLate = new Promise<null>((done) => (cut = setTimeout(done, Math.max(0, deadline - Date.now()), null)));
   const read = await Promise.race([modelReading(x, rules, get, model, today, deadline).catch(() => null), tooLate]).finally(() => clearTimeout(cut));

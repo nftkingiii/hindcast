@@ -123,5 +123,5 @@ export function liveSources(extraHosts: string[] = []): Sources {
     throw new Error("too many redirects");
   });
 
-  return { closes: (t, from) => chart(`${t}|${from}`), kev: () => catalog("kev"), page: (u) => pages(u), web: liveGet(), model: createModel() };
+  return { closes: (t, from) => chart(`${t}|${from}`), kev: () => catalog("kev"), page: (u) => pages(u), web: liveGet(), model: createModel({ models: "gemini-3.1-flash-lite,gemini-3.5-flash-lite" }) };
 }

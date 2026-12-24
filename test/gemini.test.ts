@@ -52,16 +52,36 @@ test("an invented quote, figure or date is dropped", async () => {
     assert.equal(await fake(() => reply(bad)).ask(), null);
 });
 
-test("429 and 5xx are retried once; errors, cut-off and unreadable replies give nothing", async () => {
-  const retried = fake((n) => (n === 1 ? new Response("", { status: 429 }) : reply(good)));
-  assert.ok(await retried.ask());
-  assert.equal(retried.calls.length, 2);
-  const down = fake(() => new Response("", { status: 503 }));
+test("a full, broken or slow model passes the question to the next, two calls at most", async () => {
+  for (const first of [() => new Response("", { status: 429 }), () => new Response("", { status: 503 }), () => new Response("", { status: 404 }), () => { throw new DOMException("slow", "TimeoutError"); }]) {
+    const { ask, calls } = fake((n) => (n === 1 ? first() : reply(good)), { models: "one,two" });
+    assert.ok(await ask());
+    assert.deepEqual(calls.map((c) => /models\/(\w+):/.exec(c.url)![1]), ["one", "two"]);
+  }
+  const down = fake(() => new Response("", { status: 503 }), { models: "one,two,three" });
   assert.equal(await down.ask(), null);
   assert.equal(down.calls.length, 2);
-  assert.equal(await fake(() => new Response("bad request", { status: 400 })).ask(), null);
-  assert.equal(await fake(() => reply(good, "MAX_TOKENS")).ask(), null);
-  assert.equal(await fake(() => new Response("not json")).ask(), null);
+});
+
+test("a full model is passed over next time; a single model is retried once", async () => {
+  const two = fake((n) => (n === 1 ? new Response("", { status: 429 }) : reply(good)), { models: "one,two" });
+  await two.ask("first?");
+  await two.ask("second?");
+  assert.match(two.calls[2]!.url, /models\/two:/);
+  const one = fake((n) => (n === 1 ? new Response("", { status: 429 }) : reply(good)), { models: "one" });
+  assert.ok(await one.ask());
+  assert.equal(one.calls.length, 2);
+});
+
+test("GEMINI_MODELS overrides the caller's list, and errors, cut-off and unreadable replies give nothing", async () => {
+  const set = fake(() => reply(good), { env: { GEMINI_API_KEY: "k", GEMINI_MODELS: " mine , other " }, models: "one" });
+  await set.ask();
+  assert.match(set.calls[0]!.url, /models\/mine:/);
+  for (const bad of [() => new Response("bad request", { status: 400 }), () => reply(good, "MAX_TOKENS"), () => new Response("not json")]) {
+    const { ask, calls } = fake(bad);
+    assert.equal(await ask(), null);
+    assert.equal(calls.length, 1);
+  }
 });
 
 test("the per-minute limit is a limit", async () => {
