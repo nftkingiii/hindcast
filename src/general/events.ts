@@ -23,20 +23,76 @@ type Claim = {
   person?: boolean;
   /** "everyone on board survived" speaks of the whole event without naming it */
   whole?: boolean;
+  /** who did it must stand before the verb, and what it was done to after it: joining is not being joined */
+  ordered?: boolean;
+  /** it can be settled before the period asked about: a rule set aside in August never took effect in September */
+  earlier?: boolean;
+  /** the statement may sit deep in an article about something larger, where it names the thing and dates itself */
+  deep?: boolean;
+  /** it happens on the day of the launch, so a launch date dates it */
+  atLaunch?: boolean;
   /** an infobox field that records it, with the date it happened */
   field?: string;
 };
 
 const CLAIMS: Claim[] = [
   {
+    asks: /\b(take[sn]? effect|took effect|c[ao]mes? into (force|effect)|enter(ed|s)? into force|go(es|ne)? into effect|went into effect)\b/i,
+    done: /\b(took effect|came into (force|effect)|entered into force|went into effect|(has been|is|was) in force since)\b/i,
+    undone: /\b(set aside|overturned|struck down|vacated|blocked|enjoined|never took effect)\b(?! (the )?enforcement)/i,
+    earlier: true,
+    deep: true,
+  },
+  {
+    asks: /\b(block(ed)?|set aside|vacated?|enjoin\w*)\b/i,
+    done: /\b(set aside|vacated|blocked|enjoined|struck down|overturned|halted)\b/i,
+    deep: true,
+  },
+  {
+    asks: /\b(liquidat\w*|wound up|wind(ing)?[- ]up)\b/i,
+    done: /\b((was|were) (wound up|liquidated)|(went|placed|put|ordered) into (compulsory )?liquidation|entered (into )?liquidation|ordered (the )?(company |firm )?(to be )?(liquidated|wound up|liquidation|winding[- ]up)|ordered [^.]{0,60}\b(liquidation|winding[- ]up))\b/i,
+  },
+  {
+    asks: /\b(join\w*|accede[sd]?|becomes? (a )?member|admitted)\b/i,
+    done: /\b(joined|acceded to|became (a |an |the )?((?!associate|observer|partner|candidate)[\w-]+ )?(full )?member|has been a (full )?member|was admitted)\b/i,
+    ordered: true,
+  },
+  {
+    asks: /\b(leave[sd]?|left|leaving|exit(ed|s)?)\b/i,
+    done: /\b((officially |formally )?(left|withdrew from|exited)|ceased to be a member)\b/i,
+    ordered: true,
+  },
+  {
+    asks: /\b(fail(ed|s)?(?! to\b)|go(es)? (under|bust|bankrupt)|went (under|bust|bankrupt))\b/i,
+    done: /\bfailed\b(?! to\b)|\bcollapsed\b|\bwent (bankrupt|bust|under)\b|\bceased (trading|operations)\b/i,
+    close: true,
+    ordered: true,
+  },
+  {
+    asks: /\b(free[ds]?|re-?float\w*)\b/i,
+    done: /\b(was|were) (finally |successfully |eventually )?(freed|refloated|re-floated)\b/i,
+  },
+  { asks: /\b(aground)\b/i, done: /\b(ran aground|became wedged|was wedged)\b/i },
+  {
+    asks: /\b(damag\w*|ruptur\w*)\b/i,
+    done: /\b(damaged|ruptured|destroyed|rendering (it|them) inoperable)\b/i,
+  },
+  { asks: /\b(chang(e[ds]?|ing)|alter(ed|s)?|shorten\w*|deflect\w*)\b/i, done: /\b(changed|altered|shortened|lengthened|deflected)\b/i, deep: true },
+  { asks: /\b(reach(ed|es)?|arriv\w*)\b/i, done: /\b(reached|arrived (at|in|on)|(soft[- ])?landed on|entered (lunar )?orbit)\b/i },
+  { asks: /\blegali[sz]\w*/i, done: /\b(legali[sz]ed|became legal)\b/i, ordered: true },
+  { asks: /\b(cancel\w*)\b/i, done: /\b(was|were) (cancell?ed|called off)\b/i },
+  { asks: /\b(postpone\w*)\b/i, done: /\b(was|were) postponed\b/i },
+  { asks: /\b(suspend\w*)\b/i, done: /\b(was|were) suspended\b/i },
+  {
     asks: /\b(surviv\w*|perish\w*)\b/i,
     whole: true,
     done: /\b(all|everyone|every one)\b[^.]{0,60}\bsurvived\b|\bsurvived\b[^.]{0,20}\ball\b|\b(there were no|no one was|nobody was|without any) (deaths|fatalities|killed)\b|\bwere (all )?rescued alive\b/i,
     undone: /\bkill(ed|ing) (all|everyone)\b|\bdeaths? of all\b|\ball\b[^.]{0,60}\b(were killed|died|perished|lost their lives)\b|\b(were|there were) no survivors\b|\bwith no survivors\b/i,
   },
-  { asks: /\b(collaps\w*)\b/i, done: /\bcollapsed\b|\bbank( \([A-Z]+\))? failed\b|\bfailure of the bank\b|\bcollapse of\b[^.]{0,80}\b(occurred|happened|took place)\b/i },
+  { asks: /\b(collaps\w*)\b/i, done: /\bcollapsed\b|\bbank( \([A-Z]+\))? failed\b|\b(entered (into )?administration|ceased trading|went into liquidation)\b|\bfailure of the bank\b|\bcollapse of\b[^.]{0,80}\b(occurred|happened|took place)\b/i },
   {
     asks: /\b(catch\w*|caught)\b/i,
+    atLaunch: true,
     done: /\b(was|were) (successfully )?caught\b|\bsuccessful(ly)? (\w+ )?catch\b|\bsuccessfully caught\b|\bfirst "?catch"?\b|\bcaught (the|its) \w+/i,
     undone: /\b(catch (attempt )?(was )?(aborted|called off|abandoned)|abort(ed)? the catch|failed to catch)\b/i,
   },
@@ -57,7 +113,7 @@ const CLAIMS: Claim[] = [
   { asks: /\b(arrest\w*)\b/i, done: /\b(was|were) arrested\b/i, close: true, person: true },
   { asks: /\b(sentenc\w*)\b/i, done: /\b(was|were) sentenced\b/i, close: true, person: true },
   { asks: /\b(indict\w*|charged)\b/i, done: /\b(was|were) (indicted|charged)\b/i, close: true },
-  { asks: /\b(bankrupt\w*|chapter 11|administration)\b/i, done: /\b(filed for (chapter \d+ )?bankruptcy|was declared bankrupt|entered administration)\b/i },
+  { asks: /\b(bankrupt\w*|insolven\w*|chapter 11|administration)\b/i, done: /\b(filed for (chapter \d+ )?bankruptcy|was declared bankrupt|filed for insolvency|entered administration)\b/i },
   { asks: /\b(approv\w*|authori[sz]\w*)\b/i, done: /\b((was|were) (approved|authori[sz]ed)|approved the)\b/i, undone: /\b((was|were) rejected|rejected the)\b/i },
   { asks: /\b(ban|bans|banned)\b/i, done: /\b((was|were|been) banned|banned the)\b/i, undone: /\b(ban was (overturned|struck down|lifted))\b/i },
   {
@@ -81,17 +137,18 @@ const CLAIMS: Claim[] = [
   { asks: /\b(appoint\w*|sworn in|become (the )?(ceo|chief|president|prime minister|chancellor|pope|governor|chair)\w*)\b/i, done: /\b(was appointed|was sworn in|assumed office|became (the )?|was elected)\b/i },
   { asks: /\b(go(es)? public|went public|ipo|list(ed)? on)\b/i, done: /\b(went public|(began|started) trading|completed its (initial public offering|ipo)|was listed|became a (publicly[ -]traded|public) company|initial public offering (on|in))\b/i },
   { asks: /\b(withdr[ae]w\w*|drop\w* out|pull\w* out)\b/i, done: /\b(withdrew|dropped out|pulled out|(announced|ended) (his|her|the) (withdrawal|campaign|candidacy|bid))\b/i },
-  { asks: /\b(launch\w*|release[sd]?|unveil\w*)\b/i, done: /\b(was (officially )?(launched|released|unveiled)|launched on|released on)\b/i },
+  { atLaunch: true, asks: /\b(launch\w*|release[sd]?|unveil\w*)\b/i, done: /\b(was (officially )?(launched|released|unveiled)|launched on|released on)\b/i },
   { asks: /\b(open(ed)?)\b/i, done: /\b(was (officially )?opened|opened (on|to the public))\b/i },
   { asks: /\b(die[ds]?|death|dead)\b/i, done: /\b(died|was (killed|assassinated))\b/i, close: true, person: true },
   { asks: /\b(declare[sd]?|announce[sd]? (a )?(ceasefire|cease fire)|ceasefire|agree[sd]?|sign\w*)\b/i, done: /\b(was signed|signed (the|a|an) [^.]{0,60}(agreement|treaty|accord|ceasefire|deal)|declared)\b/i },
 ];
 
 /** Words that make a sentence something other than a report that the thing was done. */
-const HEDGED = /\b(would|will|could|may|might|expect\w*|plan\w*|intend\w*|propos\w*|seek\w*|sought|attempt\w*|tried|if|whether|not|never|failed to|unless|pending|subject to|rumou?r\w*|speculat\w*|allegedly|hoped?|due to be|set to)\b/i;
+const HEDGED = /\b(would|will|could|may|might|expect\w*|plan\w*|intend\w*|propos\w*|seek\w*|sought|attempt\w*|tried|if|whether|not|never|failed to|unless|pending|subject to|rumou?r\w*|speculat\w*|allegedly|hoped?|due to be|set to|inevitabl\w*|a matter of time|predict\w*|feared|likely|unlikely|possib\w*)\b/i;
 
 /** Words an article may use for the word in the question. */
 const ALSO: Record<string, string[]> = {
+  ftc: ["federal", "commission"], eu: ["european"], nato: ["atlantic"],
   google: ["alphabet"], facebook: ["meta"], twitter: ["x"], moon: ["lunar"], lunar: ["moon"], mars: ["martian"],
   us: ["united", "states", "american", "federal"], uk: ["united", "kingdom", "british"],
   passengers: ["occupants", "aboard", "crew", "people", "board"], crew: ["occupants", "aboard", "astronauts", "board"],
@@ -106,7 +163,7 @@ const EMPTY = new Set(
   ("did does do was were is are has have had will would the a an of in on at to for by with from as after before and or but its his her their this that those " +
     "successfully successful actually ever officially finally really being been be it he she they any all some who what which when where how not never " +
     "complete completes completed finish finishes finished get gets got make makes made go goes went " +
-    "through found aboard everyone everybody anyone board " +
+    "order ordered into through found aboard everyone everybody anyone board " +
     "year month day date during over under into out off again end new first time happen happened occur occurred event " +
     "january february march april may june july august september october november december").split(" "),
 );
@@ -115,7 +172,9 @@ const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seven
 
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, "").replace(/e$/, "");
 const inText = (text: Set<string>, stems: Set<string>, w: string): boolean =>
-  text.has(w) || (w.length > 3 && stems.has(stem(w))) || (w.length >= 5 && [...text].some((t) => t.startsWith(w.slice(0, 5)))) || (ALSO[w]?.some((a) => text.has(a)) ?? false);
+  text.has(w) ||
+  // "non-compete" reads as two words
+  (w.startsWith("non") && w.length > 5 && text.has("non") && text.has(w.slice(3))) || (w.length > 3 && stems.has(stem(w))) || (w.length >= 5 && [...text].some((t) => t.startsWith(w.slice(0, 5)))) || (ALSO[w]?.some((a) => text.has(a)) ?? false);
 
 /** The words of the question that say who and what, without grammar, dates or the verb itself. */
 export function keyWords(x: Question, claim: Claim | undefined): string[] {
@@ -299,7 +358,7 @@ export function fits(x: Question, d: { from: string; to: string }): boolean | nu
   return d.to < want[0] || d.from > want[1] ? false : null;
 }
 
-type Hit = { sentence: string; when: { from: string; to: string }; inTime: boolean; holds: boolean; tier: number; weight: number };
+type Hit = { sentence: string; when: { from: string; to: string }; inTime: boolean; holds: boolean; tier: number; weight: number; named: number };
 
 /** "the fifth flight test" may only be answered by an article or a sentence that is about number five. */
 function sameNumber(x: Question, title: string, sentence: string): boolean {
@@ -336,7 +395,7 @@ function hasNumbers(title: string, sentence: string, keys: string[]): boolean {
 }
 
 /** A statement's date: its own; else, in the summary, the sentence beside it or the box's date for the event. */
-function dateOf(list: string[], i: number, a: Article, x: Question): { from: string; to: string } | null {
+function dateOf(list: string[], i: number, a: Article, x: Question, claim: Claim, keys: string[]): { from: string; to: string } | null {
   const own = sentenceDate(list[i]!);
   if (own) return own;
   const short = new RegExp(`\\b(\\d{1,2} (${MONTHS.join("|")})|(${MONTHS.join("|")}) \\d{1,2})\\b`).exec(list[i]!)?.[1];
@@ -345,16 +404,25 @@ function dateOf(list: string[], i: number, a: Article, x: Question): { from: str
     const day = datesIn(`${short} ${year}`)[0]?.day;
     if (day) return { from: day, to: day };
   }
-  if (a.when) return { from: a.when.day, to: a.when.day };
-  return sentenceDate(list[i - 1] ?? "") ?? sentenceDate(list[i + 1] ?? "");
+  // the box dates the event its article is about, not everything the article mentions
+  const asked = claim.asks.exec(x.raw);
+  const head = new Set(words(x.raw.slice(0, asked?.index ?? x.raw.length).replace(/['’]s\b/g, "")));
+  const subject = keys.filter((k) => head.has(k));
+  const titled = new Set(words(a.p.title));
+  const ofIt = (subject.length ? subject : keys).some((k) => titled.has(k));
+  if (a.when && ofIt && (claim.atLaunch || a.when.field !== "launch_date")) return { from: a.when.day, to: a.when.day };
+  // the sentence before may date it, if it is talking about the same thing
+  const prior = list[i - 1] ?? "";
+  const said = new Set(words(prior));
+  const refersBack = /^(both |it |they |this |the (spacecraft|lander|deal|company|companies|bank|ship|vessel|mission|aircraft)\b)/i.test(list[i]!);
+  return refersBack || keys.some((k) => said.has(k)) ? sentenceDate(prior) : null;
 }
 
-function hitsIn(x: Question, a: Article, claim: Claim, keys: string[], today: string): Hit[] {
+function hitsIn(x: Question, a: Article, claim: Claim, keys: string[], today: string, deepOnly = false): Hit[] {
   const places = [...x.raw.matchAll(/\b(?:in|at) (?:the )?([A-Z][a-z]+)/g)].map((m) => m[1]!.toLowerCase()).filter((w) => !MONTHS.some((m) => m.toLowerCase() === w));
   const tiers: [string[], number][] = [[a.lead, 0], [a.body, 1]];
   const out: Hit[] = [];
-  const dated = !!(x.day || x.month || x.year);
-  for (const [re, holds] of [[claim.done, true], [claim.undone, false]] as const) {
+    for (const [re, holds] of [[claim.done, true], [claim.undone, false]] as const) {
     if (!re) continue;
     for (const [list, tier] of tiers) {
       for (const [i, sentence] of list.entries()) {
@@ -363,18 +431,44 @@ function hitsIn(x: Question, a: Article, claim: Claim, keys: string[], today: st
         const own = sentenceDate(sentence);
         // past the summary, the sentence has to name what is asked and date itself
         if (tier === 1 && (!own || match.named === 0)) continue;
-        const when = tier === 1 ? own! : dateOf(list, i, a, x);
-        // a question with no date of its own is answered by the plain statement
-        if (!when && dated) continue;
-        if (when && when.from > today) continue;
-        const inTime = when ? fits(x, when) : true;
+        if (deepOnly && (tier === 0 || match.named < Math.min(2, keys.length))) continue;
+        if (claim.ordered && !inOrder(x, claim, sentence, re, a.p.title, keys)) continue;
+        const when = tier === 1 ? own! : dateOf(list, i, a, x, claim, keys);
+        if (!when || when.from > today) continue;
+        let inTime = fits(x, when);
+        const period = x.month ? `${x.month}-31` : x.year ? `${x.year}-12-31` : x.day;
+        if (!holds && claim.earlier && period && when.to <= period) inTime = true;
         // done in another period: only a "by <date>" question is thereby answered no
-        if (inTime === null || (!inTime && !(x.day && x.bound !== "on" && when!.from > x.day))) continue;
-        out.push({ sentence, when: when ?? { from: "", to: "" }, inTime, holds, tier, weight: match.named * 2 + (own && own.from === own.to ? 1 : 0) });
+        if (inTime === null || (!inTime && !(x.day && x.bound !== "on" && when.from > x.day))) continue;
+        out.push({ sentence, when, inTime, holds, tier, named: match.named, weight: match.named * 2 + (own && own.from === own.to ? 1 : 0) });
       }
     }
   }
   return out.sort((p, q) => p.tier - q.tier || q.weight - p.weight);
+}
+
+/** For joining, leaving and failing: the right one before the verb, and the right thing after it. */
+function inOrder(x: Question, claim: Claim, sentence: string, re: RegExp, title: string, keys: string[]): boolean {
+  const asked = claim.asks.exec(x.raw);
+  const m = re.exec(sentence);
+  if (!asked || !m) return false;
+  const head = new Set(words(x.raw.slice(0, asked.index).replace(/['’]s\b/g, "")));
+  const tail = new Set(words(x.raw.slice(asked.index + asked[0].length)));
+  const subject = keys.filter((k) => head.has(k));
+  const object = keys.filter((k) => tail.has(k) && !/^\d+$/.test(k));
+  const there = (text: string, k: string) => {
+    const said = new Set(words(text));
+    return inText(said, new Set([...said].map(stem)), k);
+  };
+  const before = sentence.slice(0, m.index);
+  // "the first summit since Sweden acceded" mentions it in passing and dates something else
+  if (/\b(since|after|when|until|before)\b[^,;]{0,40}$/i.test(before)) return false;
+  const after = sentence.slice(m.index + m[0].length, m.index + m[0].length + 90);
+  if (subject.length && !subject.some((k) => there(before, k)) && !(/\b(it|the country|the company|the bank|the firm)\b/i.test(before) && subject.every((k) => there(title, k)))) return false;
+  if (!object.length) return true;
+  // joining NATO's Partnership for Peace, or a NATO-led mission, is not joining NATO
+  if (object.some((k) => new RegExp(`\\b${k}\\)?(['’]s\\b|-led\\b| (partnership|programme|program|mission|force|summit))`, "i").test(after))) return false;
+  return object.some((k) => there(after, k));
 }
 
 /** An article titled after somebody the question does not name is about somebody else. */
@@ -408,13 +502,18 @@ export async function reportedEvent(x: Question, get: Get, today: string): Promi
   if (!claim || open) return unsettled(`no statement read here can be judged for this kind of question${read.length ? "; the closest articles are listed" : ""}`, read);
 
   const fit = articles.filter((a) => covers(a, keys) && !(claim.person && aboutSomeoneElse(a.p.title, x)));
-  for (const a of fit.slice(0, 4)) {
+  const wider = claim.deep ? articles.filter((a) => !fit.includes(a) && covers({ ...a, lead: [...a.lead, ...a.body] }, keys)) : [];
+  for (const a of [...fit.slice(0, 4), ...wider.slice(0, 3)]) {
     // "it did not happen" is only taken from the leading article about the event, in words that name it
-    const hits = hitsIn(x, a, claim, keys, today).filter((h) => h.holds || (a === fit[0] && namesSubject(h.sentence, a.p.title, keys)));
+    const hits = hitsIn(x, a, claim, keys, today, !fit.includes(a)).filter((h) => h.holds || !fit.includes(a) || (claim.earlier && keys.filter((k) => words(h.sentence).includes(k)).length >= 2) || (a === fit[0] && namesSubject(h.sentence, a.p.title, keys)));
     const best = hits[0];
     if (best) {
-      const against = hits.find((h) => h.holds !== best.holds && h.tier === best.tier);
+      // a block that came before the rule did take effect was evidently lifted or about something else
+      const against = hits.find((h) => h.holds !== best.holds && h.tier === best.tier && !(claim.earlier && best.holds && h.when.to < best.when.from) && h.named >= best.named);
       if (against) return unsettled(`the article says both "${best.sentence}" and "${against.sentence}"`, [{ url: a.p.url, date: "", detail: a.p.title }]);
+      // a block that came too late, or was lifted, settles nothing if the article also says it took effect
+      const also = !best.holds && claim.earlier ? [...a.lead, ...a.body].find((s) => claim.done.test(s) && !HEDGED.test(s) && keys.some((k) => words(s).includes(k))) : undefined;
+      if (also) return unsettled(`the article says both "${best.sentence}" and "${also}"`, [{ url: a.p.url, date: "", detail: a.p.title }]);
       return verdict(x, a.p, best.holds, best.inTime, best.sentence, best.when.to);
     }
     // the summary box of the event's own article may record it outright

@@ -19,7 +19,8 @@ const PLACES: Record<string, string[]> = {
   romania: ["romanian"], netherlands: ["dutch"], ireland: ["irish"], russia: ["russian"], ukraine: ["ukrainian"],
   "new zealand": ["new zealand"], moldova: ["moldovan"], georgia: ["georgian"], austria: ["austrian"], greece: ["greek"],
   sweden: ["swedish"], norway: ["norwegian"], denmark: ["danish"], senegal: ["senegalese"], malawi: ["malawian"],
-  "sri lanka": ["sri lankan"], uruguay: ["uruguayan"], ecuador: ["ecuadorian"], peru: ["peruvian"], bolivia: ["bolivian"],
+  "sri lanka": ["sri lankan"], scotland: ["scottish"], wales: ["welsh"], catalonia: ["catalan"], quebec: ["quebec"],
+  switzerland: ["swiss"], "new caledonia": ["new caledonian"], bougainville: ["bougainvillean"], "puerto rico": ["puerto rican"], uruguay: ["uruguayan"], ecuador: ["ecuadorian"], peru: ["peruvian"], bolivia: ["bolivian"],
 };
 
 /** The question's words, with each country also in the forms titles use. */

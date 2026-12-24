@@ -272,3 +272,46 @@ test("a law is read from the sentence, or from the Royal Assent field", async ()
   assert.equal(field.happened, true);
   assert.equal(field.date, "2023-10-26");
 });
+
+test("joining and leaving: the right member, the right body, and never without a date", async () => {
+  const nato = article("Norland–NATO relations", "Norland has been a member of NATO since 4 April 2023.");
+  const joined = await ask("Did Norland join NATO in 2023?", nato);
+  assert.equal(joined.happened, true);
+  assert.equal(joined.date, "2023-04-04");
+  assert.equal((await ask("Did Norland join NATO in 2022?", nato)).happened, null);
+  assert.equal((await ask("Did Norland join NATO?", article("Norland–NATO relations", "Norland joined NATO's Partnership for Peace in 1994."))).happened, null);
+  assert.equal((await ask("Did Norland join the European Union?", article("Norland and the European Union", "Norland became an associate member of the European Union in 1963."))).happened, null);
+  assert.equal((await ask("Did Sudland join NATO?", article("Sudland–NATO relations", "Norland joined NATO in 2023, and Sudland took note."))).happened, null);
+  assert.equal((await ask("Did Norland join NATO?", article("Norland–NATO relations", "Norland joined NATO."))).happened, null);
+  const left = article("Qland and OPEC", "Qland left OPEC on 1 January 2019.");
+  assert.equal((await ask("Did Qland leave OPEC in January 2019?", left)).happened, true);
+});
+
+test("companies that fail or are wound up", async () => {
+  const bank = article("Collapse of Harbor Bank", "On March 10, 2023, Harbor Bank failed after a bank run.");
+  assert.equal((await ask("Did Harbor Bank fail in March 2023?", bank)).happened, true);
+  const firm = article("Collapse of Stonegrand Group", "On 29 January 2024, the Hong Kong High Court ordered the immediate liquidation of Stonegrand Group.");
+  assert.equal((await ask("Did Stonegrand get ordered into liquidation by a Hong Kong court in January 2024?", firm)).happened, true);
+});
+
+test("a rule blocked before its date did not take effect, unless the article also says it did", async () => {
+  const q = "Did the FTC ban on noncompete agreements take effect in September 2024?";
+  const blocked = article("Federal Trade Commission", "On August 20, 2024, a federal court set aside the FTC's ban on non-compete agreements.");
+  assert.equal((await ask(q, blocked)).happened, false);
+  const both = article("Federal Trade Commission", "The FTC ban on non-compete agreements took effect in June 2024. On August 20, 2024, a federal court set aside the FTC's ban on non-compete agreements.");
+  assert.equal((await ask(q, both)).happened, null);
+});
+
+test("a referendum named by its place", async () => {
+  const out = await ask("Did Scotland vote for independence in the 2014 referendum?", article("2014 Scottish independence referendum", "", "{{Infobox referendum\n| date = 18 September 2014\n| yes = 1,617,989\n| no = 2,001,926\n}}"));
+  assert.equal(out.happened, false);
+  assert.equal(out.date, "2014-09-18");
+});
+
+test("predictions and passing mentions of an exit are not the exit", async () => {
+  const q = "Did Qland leave the eurozone in 2015?";
+  for (const text of [
+    "In February 2015 a former banker said it was just a matter of time before Qland withdrew from the eurozone.",
+    "In 2015 an exit was thought inevitable if Qland left the eurozone.",
+  ]) assert.equal((await ask(q, article("Qland withdrawal from the eurozone", text))).happened, null, text);
+});
