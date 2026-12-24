@@ -16,7 +16,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const HINTS: [RegExp, Pool][] = [
   [/\bwnba\b/i, "wnba"],
-  [/\bnba\b/i, "nba"],
+  [/\bnba\b|(?<!college )(?<!ncaa )\bbasketball\b(?![\s\S]*\bwnba\b)/i, "nba"],
   [/\b(nfl|super bowl)\b/i, "nfl"],
   [/\b(nhl|hockey)\b/i, "nhl"],
   [/\b(mlb|baseball)\b/i, "mlb"],
@@ -31,11 +31,19 @@ export interface Side {
   spans: [number, number][];
 }
 
-/** The sides named, when exactly two of one kind of team are; null otherwise. */
-export function sides(raw: string): [Side, Side] | "ambiguous" | null {
+interface Readings {
+  /** the one reading of the names, when there is only one */
+  decided: [Side, Side] | null;
+  /** a pair for each league the names fit */
+  pairs: [Side, Side][];
+  /** leagues where one name fits two sides, such as "New York" */
+  vague: Pool[];
+}
+
+function readings(raw: string): Readings {
   const text = plain(raw);
   const taken: [number, number][] = [];
-  const found = new Map<string, { at: [number, number]; teams: Team[] }>();
+  const found = new Map<string, { at: [number, number]; alias: string; teams: Team[] }>();
   const aliases = new Map<string, Team[]>();
   for (const t of TEAMS) for (const a of t.aliases) aliases.set(a, [...(aliases.get(a) ?? []), t]);
   // longest names first, so "New York City FC" is not read as "New York"
@@ -44,27 +52,57 @@ export function sides(raw: string): [Side, Side] | "ambiguous" | null {
       const at: [number, number] = [m.index, m.index + alias.length];
       if (taken.some(([a, b]) => at[0] < b && a < at[1])) continue;
       taken.push(at);
-      found.set(`${at[0]}`, { at, teams });
+      found.set(`${at[0]}`, { at, alias, teams });
     }
   }
   const hinted = HINTS.filter(([re]) => re.test(raw)).map(([, p]) => p);
   const pairs: [Side, Side][] = [];
+  const named: [Side, Side][] = [];
+  const vague: Pool[] = [];
   for (const pool of hinted.length ? hinted : (["nba", "wnba", "nfl", "nhl", "mlb", "soccer"] as Pool[])) {
     const here = new Map<string, Side>();
-    let vague = false;
-    for (const { at, teams } of [...found.values()].sort((a, b) => a.at[0] - b.at[0])) {
+    const loose: { at: [number, number]; teams: Team[] }[] = [];
+    // sides called by something narrower than their city
+    const exact = new Set<string>();
+    for (const { at, alias, teams } of [...found.values()].sort((a, b) => a.at[0] - b.at[0])) {
       const fits = teams.filter((t) => t.pool === pool);
-      // "New York" alone is two sides of the same league
-      if (fits.length > 1) vague = true;
+      if (fits.length > 1) loose.push({ at, teams: fits });
       if (fits.length !== 1) continue;
       const t = fits[0]!;
+      if (pool === "soccer" || !t.name.startsWith(`${alias} `)) exact.add(t.name);
       here.set(t.name, { team: t, spans: [...(here.get(t.name)?.spans ?? []), at] });
     }
-    if (here.size === 2) pairs.push([...here.values()] as [Side, Side]);
-    else if (here.size === 1 && vague) return "ambiguous";
+    if (here.size === 2) {
+      // "did New York win" after "Rangers at Kraken" is the Rangers
+      for (const { at, teams } of loose) {
+        const meant = teams.filter((t) => here.has(t.name));
+        if (meant.length === 1) here.get(meant[0]!.name)!.spans.push(at);
+      }
+      const pair = [...here.values()] as [Side, Side];
+      pairs.push(pair);
+      if (exact.size === 2) named.push(pair);
+    } else if (here.size === 1 && loose.length) vague.push(pool);
   }
-  if (pairs.length > 1) return "ambiguous";
-  return pairs[0] ?? null;
+  const decided = named.length === 1 ? named[0]! : pairs.length === 1 && !vague.length ? pairs[0]! : null;
+  return { decided, pairs, vague };
+}
+
+/** The sides named, when exactly two of one kind of team are; null otherwise. */
+export function sides(raw: string): [Side, Side] | "ambiguous" | null {
+  const { decided, pairs, vague } = readings(raw);
+  return decided ?? (pairs.length || vague.length ? "ambiguous" : null);
+}
+
+/** Whether a league plays at that time of year. */
+function inSeason(pool: Pool, when: When): boolean {
+  const month = Number((when.day ?? when.month!).slice(5, 7));
+  const day = when.day ? Number(when.day.slice(8)) : 1;
+  if (pool === "nba") return month >= 10 || month <= 6;
+  if (pool === "nhl") return month >= 9 || month <= 6;
+  if (pool === "nfl") return month >= 8 || month <= 2;
+  if (pool === "mlb") return (month >= 3 && month <= 10) || (month === 11 && day <= 7);
+  if (pool === "wnba") return month >= 5 && month <= 10;
+  return true;
 }
 
 export interface When {
@@ -295,6 +333,15 @@ export function verdict(x: Question, m: Match, asked: [Side, Side] | null, names
   const mentions = names
     .flatMap((name, i) => (asked ? asked[i]!.spans : [...q.matchAll(new RegExp(escape(plain(name)), "gi"))].map((s) => [s.index, s.index + s[0].length] as [number, number])).map(([a, b]) => ({ name, a, b })))
     .sort((p, r) => p.a - r.a);
+  // "did City avoid defeat": one word of a name, where the other side's name lacks it
+  names.forEach((name, i) => {
+    for (const word of plain(name).split(" ")) {
+      if (word.length < 4 || plain(names[1 - i]!).split(" ").includes(word)) continue;
+      for (const s of q.matchAll(new RegExp(`\\b${escape(word)}\\b`, "g")))
+        if (!mentions.some((m) => s.index < m.b && m.a < s.index + word.length)) mentions.push({ name, a: s.index, b: s.index + word.length });
+    }
+  });
+  mentions.sort((p, r) => p.a - r.a);
   const before = (at: number) => mentions.filter((s) => s.b <= at).at(-1)?.name ?? null;
   const after = (at: number) => mentions.find((s) => s.a >= at)?.name ?? null;
 
@@ -399,31 +446,62 @@ export function verdict(x: Question, m: Match, asked: [Side, Side] | null, names
 /** A question about something other than one match, even though it names two sides. */
 const OTHER = /\b(trade[ds]?|sign(?:ed|s|ing)?|transfer\w*|hire[ds]?|fire[ds]?|injur\w*|suspend\w*|attendance|tickets?|odds|merge\w*|acquire\w*|champions?(?! league)|championship|title|playoff series|series|season|standings?|table|super bowl|world series|stanley cup|finals)\b/i;
 
-export async function scoreboard(x: Question, get: Get, today: string): Promise<Found | null> {
-  const named = sides(x.raw);
-  const college = !named && COLLEGE.test(x.raw) ? teamsIn(x.raw) : [];
-  if (named === "ambiguous") return OTHER.test(x.raw) ? null : unsettled("those names fit more than one team; give both team names and the league");
-  if (!named && college.length !== 2) return null;
-  if (OTHER.test(x.raw)) return null;
-
-  const names: [string, string] = named ? [named[0].team.name, named[1].team.name] : [college[0]!, college[1]!];
+/** Looks the two sides up in their league. */
+async function meeting(x: Question, get: Get, today: string, named: [Side, Side] | null, names: [string, string], when: When): Promise<Match | string> {
   const pool = named ? named[0].team.pool : null;
   const [first, second] = named ? [named[0].spans[0]!, named[1].spans[0]!] : [null, null];
-  const text = plain(x.raw);
-  const gap = first && second ? text.slice(first[1], second[0]) : "";
+  const gap = first && second ? plain(x.raw).slice(first[1], second[0]) : "";
   const awayFirst = /^\W*(?:\bat\b|@)/i.test(gap);
   const homeFirst = /^\W*(?:\(?host(?:s|ed|ing)\b)/i.test(gap);
   // "A vs B" puts the home side first in football; "at", "@" and "hosting" say which it is
   const order: [string, string] = awayFirst ? [names[1], names[0]] : [names[0], names[1]];
-  const when = whenAsked(x.raw, today);
-  const unit = UNIT[pool ?? (/basketball|ncaab/i.test(x.raw) ? "nba" : "nfl")]!;
-  if (when.day && when.day > today) return unsettled(`${longDay(when.day)} has not come yet`);
-
   // "on the 7th": the month is not said, so only a meeting on that day of a month will do
   const nth = when.day || when.month ? null : /\bon the (\d{1,2})(?:st|nd|rd|th)\b/i.exec(x.raw);
-  let match: Match | string;
+  return lookUp(get, pool, order, awayFirst || homeFirst || pool === "soccer", when, today, nth ? Number(nth[1]) : null);
+}
+
+const bothNames = (pair: [Side, Side]): [string, string] => [pair[0].team.name, pair[1].team.name];
+const UNCLEAR = "those names fit more than one team; give both team names and the league";
+/** Words that make a question with two city names one about a match. */
+const PLAYED = /\b(vs?\.?|at|won|win|wins|beat|score\w*|result|final|game|match|played|cover\w*)\b|@/i;
+
+export async function scoreboard(x: Question, get: Get, today: string): Promise<Found | null> {
+  const read = readings(x.raw);
+  const unclear = !read.decided && (read.pairs.length > 0 || read.vague.length > 0);
+  const college = !read.decided && !unclear && COLLEGE.test(x.raw) ? teamsIn(x.raw) : [];
+  if (!read.decided && !unclear && college.length !== 2) return null;
+  if (OTHER.test(x.raw)) return null;
+
+  const when = whenAsked(x.raw, today);
+  if (when.day && when.day > today) return unsettled(`${longDay(when.day)} has not come yet`);
+  let named = read.decided;
+  let match: Match | string | null = null;
   try {
-    match = await lookUp(get, pool, order, awayFirst || homeFirst || pool === "soccer", when, today, nth ? Number(nth[1]) : null);
+    if (unclear) {
+      // a date or month leaves only the leagues then playing, and of those the one with such a match
+      if (!(when.day || when.month) || !PLAYED.test(x.raw)) return unsettled(UNCLEAR);
+      const playing = read.pairs.filter((p) => inSeason(p[0].team.pool, when));
+      if (!playing.length || read.vague.some((p) => inSeason(p, when))) return unsettled(UNCLEAR);
+      if (playing.length === 1) named = playing[0]!;
+      else {
+        const met: { pair: [Side, Side]; match: Match }[] = [];
+        for (const pair of playing) {
+          const found = await meeting(x, get, today, pair, bothNames(pair), when);
+          if (typeof found !== "string") met.push({ pair, match: found });
+        }
+        if (met.length !== 1) return unsettled(UNCLEAR);
+        named = met[0]!.pair;
+        match = met[0]!.match;
+      }
+    }
+  } catch (e) {
+    return unsettled(`the scoreboard could not be read: ${(e as Error).message}`);
+  }
+  const names: [string, string] = named ? bothNames(named) : [college[0]!, college[1]!];
+  const pool = named ? named[0].team.pool : null;
+  const unit = UNIT[pool ?? (/basketball|ncaab/i.test(x.raw) ? "nba" : "nfl")]!;
+  try {
+    match ??= await meeting(x, get, today, named, names, when);
   } catch (e) {
     match = `the scoreboard could not be read: ${(e as Error).message}`;
   }

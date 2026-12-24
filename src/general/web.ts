@@ -25,6 +25,8 @@ export interface GetOptions {
   /** how long a cached answer is reused; Wikipedia pages and searches are kept longer */
   ttlMs?: number;
   wikiTtlMs?: number;
+  /** match records, which rarely change and are scarce to ask for */
+  sportsTtlMs?: number;
   timeoutMs?: number;
   /** the longest one URL may wait for its turn and its retries */
   budgetMs?: number;
@@ -38,7 +40,9 @@ const LIMITS: Record<string, HostLimit> = {
   "en.wikipedia.org": { concurrency: 2, spacingMs: 250, perMinute: 120 },
   "www.wikidata.org": { concurrency: 2, spacingMs: 250, perMinute: 60 },
 };
-LIMITS["www.thesportsdb.com"] = { concurrency: 1, spacingMs: 2_600, perMinute: 22 }; // free key: 30 a minute
+// The free key is documented at 30 requests a minute, but its search refused the 12th and 13th inside a minute
+// (429, retry after 120 seconds), so stay under what was seen: a lockout costs more than a wait.
+LIMITS["www.thesportsdb.com"] = { concurrency: 1, spacingMs: 1_000, perMinute: 10 };
 const DEFAULT_LIMIT: HostLimit = { concurrency: 3, spacingMs: 100 };
 const CACHE_CHARS = 40_000_000;
 const STALE_MS = 24 * 60 * 60_000;
@@ -57,7 +61,7 @@ function retryAfter(value: string | null): number {
 }
 
 export function liveGet(options: GetOptions = {}): Get {
-  const { ttlMs = 10 * 60_000, wikiTtlMs = 6 * 60 * 60_000, timeoutMs = 10_000, budgetMs = 70_000, attempts = 5, backoffMs = 1_000 } = options;
+  const { ttlMs = 10 * 60_000, sportsTtlMs = 30 * 60_000, wikiTtlMs = 6 * 60 * 60_000, timeoutMs = 10_000, budgetMs = 70_000, attempts = 5, backoffMs = 1_000 } = options;
   const limits = { ...LIMITS, ...options.limits };
   const hosts = new Map<string, Host>();
   const cache = new Map<string, { at: number; body: string }>();
@@ -128,7 +132,7 @@ export function liveGet(options: GetOptions = {}): Get {
 
   return (url) => {
     const hit = cache.get(url);
-    if (hit && Date.now() - hit.at < (/\/\/(en\.wikipedia|www\.wikidata)\.org\//.test(url) ? wikiTtlMs : ttlMs)) return Promise.resolve(hit.body);
+    if (hit && Date.now() - hit.at < (/\/\/(en\.wikipedia|www\.wikidata)\.org\//.test(url) ? wikiTtlMs : /\/\/www\.thesportsdb\.com\//.test(url) ? sportsTtlMs : ttlMs)) return Promise.resolve(hit.body);
     const shared = inflight.get(url);
     if (shared) return shared;
     const mine = request(url)

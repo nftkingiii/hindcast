@@ -105,3 +105,19 @@ test("unbeaten, a P1 or P2 market, and a day given without its month", async () 
   const other = await ask("Which side won Lakers vs Pistons on the 7th?");
   assert.equal(other.happened, null);
 });
+
+test("city names are read when only one league fits, and part of a name counts as that side", async () => {
+  const celtics: Row = ["Boston Celtics", "Milwaukee Bucks", 117, 97, "2026-11-08"];
+  const boston = await ask("Did Boston beat Milwaukee on November 8, 2026?", [celtics]);
+  assert.equal(boston.happened, true);
+  assert.match(boston.answer, /^Yes\. Boston Celtics 117/);
+  assert.equal(sides("New York against Boston"), "ambiguous");
+  assert.equal((await ask("Carolina vs Chicago, who won?")).happened, null);
+  const kraken: Row = ["Seattle Kraken", "New York Rangers", 3, 4, "2026-11-07", "FT", "NHL", "Ice Hockey"];
+  const rangers = await ask("Rangers at Kraken on 7 Nov: did New York win?", [kraken]);
+  assert.match(rangers.answer, /^Yes\. New York Rangers 4/);
+  const forest: Row = ["Nottingham Forest", "Manchester City", 3, 1, "2026-11-07", "FT", "English Premier League", "Soccer"];
+  const city = await ask("Man City at Nottingham Forest 7 Nov: did City avoid defeat?", [forest]);
+  assert.equal(city.happened, false);
+  assert.match(city.answer, /^No\. Nottingham Forest 3/);
+});
