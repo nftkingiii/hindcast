@@ -27,7 +27,7 @@ limitations:
   - code: SOURCED_ANSWERS_ONLY
     message: answers come from public sources read at request time; events that are not covered, not yet held, disputed or not clearly reported are returned as unresolved.
   - code: DATE_OR_EDITION_REQUIRED
-    message: name the year, edition or date of the event, for example "the 2024 World Series" or "by 15 December 2026".
+    message: name the year, edition or date of the event, for example "the 2024 World Series" or "by 15 December 2026"; contests and elections need one.
   - code: NO_MARGIN_JUDGEMENT
     message: in general questions a winner is judged, not an added condition such as a margin, manner or statistic.
 
