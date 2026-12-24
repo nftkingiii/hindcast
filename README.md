@@ -125,7 +125,7 @@ Scored predictions from the same run:
 ## Settled markets and single sources
 
 - **Settled markets** (`src/general/markets.ts`): a title is matched word for word, only a finally settled market counts (never a price), markets sharing a title must agree, and the answer says it is that market's settlement. A primary source wins when both answer and differ, except where only the market says which part is meant (a map, an over/under, an "up or down" hour). Kalshi has no title search and is not used.
-- **Direct routes** (`src/general/direct.ts`): Binance candles for "up or down", the Polish central bank's daily gold price (a "no" needs a clear miss, as one price a day hides the extremes), Bank of Japan statements, and Wikipedia draws for tennis rounds. Silver and oil have no free official daily source here and are answered only from a settled market.
+- **Direct routes** (`src/general/direct.ts`): the Polish central bank's daily gold price (a "no" needs a clear miss, as one price a day hides the extremes), Bank of Japan statements, and Wikipedia draws for tennis rounds. Silver and oil have no free official daily source here and are answered only from a settled market, and so are crypto "up or down" titles.
 
 ## Logs
 
@@ -148,7 +148,6 @@ Each request except `/health` is written as one line: time, method, route, query
 | [ECB key interest rates page](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/html/index.en.html) | ECB deposit rate | free use with the ECB cited as source ([disclaimer](https://www.ecb.europa.eu/services/disclaimer/)) |
 | [Bank of Japan releases](https://www.boj.or.jp/en/mopo/mpmdeci/index.htm) | meeting decisions | [copyright notice](https://www.boj.or.jp/en/about/copyright.htm): **copying for commercial purposes needs permission**; Hindcast states the rate and links the statement |
 | [National Bank of Poland API](https://api.nbp.pl/en.html) | gold price and dollar rate | no API terms found (checked 24 December 2026); the website's terms allow non-commercial copying |
-| [Binance public market data](https://developers.binance.com/docs/binance-spot-api-docs/faqs/market_data_only) | crypto up/down candles | **Binance bars services that charge for or profit from its market data without written consent** |
 | [Polymarket Gamma API](https://docs.polymarket.com) | how a market with the same title settled | [terms](https://polymarket.com/tos) (effective 11 August 2026): **capital-markets firms and data distributors may not use the data without agreement**; no scraping |
 | [Manifold API](https://docs.manifold.markets/api) | last resort, user-settled markets | API integrations allowed; commercial AI training needs a licence |
 | Bank of England database CSV | Bank Rate | public download; BoE terms of use |

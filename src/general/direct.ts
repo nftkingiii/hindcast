@@ -1,74 +1,16 @@
 /**
- * Questions a single primary source settles: a crypto "up or down" hour or day from exchange candles, a gold
- * threshold from central-bank prices, a Bank of Japan meeting from its statement, and a tennis round from the
+ * Questions a single primary source settles: a gold threshold from central-bank prices, a Bank of Japan meeting from its statement, and a tennis round from the
  * tournament's draw.
  */
 import { addDays } from "../dates.ts";
 import { unsettled, type Found } from "./found.ts";
 import type { Question } from "./question.ts";
-import { fold, longDay, MONTHS } from "./text.ts";
+import { fold, longDay } from "./text.ts";
 import { getJson, type Get } from "./web.ts";
 
-const two = (n: number) => String(n).padStart(2, "0");
-const MONTH = `(${MONTHS.join("|")})`;
-const monthOf = (name: string) => MONTHS.findIndex((m) => m.toLowerCase() === name.toLowerCase()) + 1;
 
 function result(happened: boolean, answer: string, url: string, date: string, confidence = 0.95): Found {
   return { happened, answer: `${answer} ${url}`, reason: answer, date, evidence: [{ url, date, detail: answer }], confidence };
-}
-
-// ---- crypto up or down ----
-
-const PAIRS: [RegExp, string][] = [
-  [/\b(bitcoin|btc)\b/i, "BTC"],
-  [/\b(ethereum|eth)\b/i, "ETH"],
-  [/\b(solana|sol)\b/i, "SOL"],
-  [/\bxrp\b/i, "XRP"],
-  [/\b(dogecoin|doge)\b/i, "DOGE"],
-  [/\bbnb\b/i, "BNB"],
-  [/\b(cardano|ada)\b/i, "ADA"],
-];
-
-/** Milliseconds UTC of a US Eastern wall-clock time: daylight time runs from March's second Sunday to November's first. */
-export function eastern(day: string, hour: number): number {
-  const year = Number(day.slice(0, 4));
-  const sunday = (month: number, nth: number) => {
-    const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
-    return `${year}-${two(month + 1)}-${two(1 + ((7 - first) % 7) + 7 * (nth - 1))}`;
-  };
-  const summer = day >= sunday(2, 2) && day < sunday(10, 1);
-  return Date.parse(`${day}T00:00:00Z`) + (hour + (summer ? 4 : 5)) * 36e5;
-}
-
-export async function upOrDown(x: Question, get: Get, today: string): Promise<Found | null> {
-  const coin = PAIRS.find(([re]) => re.test(x.raw))?.[1];
-  const m = new RegExp(`\\bup or down\\b\\W*(?:on\\s+)?${MONTH}\\s+(\\d{1,2})(?:,?\\s+(20\\d\\d))?(?:,?\\s+(?:at\\s+)?(\\d{1,2})(?::00)?\\s*(AM|PM)\\s*ET)?`, "i").exec(x.raw);
-  if (!coin || !m) return null;
-  // shorter windows ("3:15PM-3:30PM") are left to the market's own settlement
-  if (/\d:\d\d\s*[AP]M|\d\s*[AP]M\s*-/i.test(x.raw)) return null;
-  const at = (y: number) => `${y}-${two(monthOf(m[1]!))}-${two(Number(m[2]))}`;
-  const thisYear = Number(today.slice(0, 4));
-  const day = at(m[3] ? Number(m[3]) : at(thisYear) < today ? thisYear : thisYear - 1);
-  const api = (interval: string, start: number) => `https://data-api.binance.vision/api/v3/klines?symbol=${coin}USDT&interval=${interval}&startTime=${start}&limit=1`;
-  const candle = async (interval: string, start: number) => {
-    const [k] = await getJson(get, api(interval, start));
-    // a candle still open has no close yet
-    return k && k[0] === start && k[6] < Date.now() ? { open: Number(k[1]), close: Number(k[4]) } : null;
-  };
-
-  if (m[4]) {
-    const hour = (Number(m[4]) % 12) + (/pm/i.test(m[5]!) ? 12 : 0);
-    const start = eastern(day, hour);
-    const k = await candle("1h", start);
-    if (!k) return unsettled("that hour's candle is not complete");
-    const up = k.close >= k.open;
-    return result(true, `${up ? "Up" : "Down"}. ${coin}/USDT on Binance in the ${m[4]}${m[5]!.toUpperCase()} ET hour of ${longDay(day)} opened at ${k.open} and closed at ${k.close}.`, api("1h", start), day);
-  }
-  // a whole day is read noon to noon, Eastern time
-  const [before, after] = [await candle("1m", eastern(addDays(day, -1), 12)), await candle("1m", eastern(day, 12))];
-  if (!before || !after || before.close === after.close) return unsettled("the two noon candles do not settle it");
-  const up = after.close > before.close;
-  return result(true, `${up ? "Up" : "Down"}. ${coin}/USDT on Binance was ${before.close} at noon ET the day before and ${after.close} at noon ET on ${longDay(day)}.`, api("1m", eastern(day, 12)), day);
 }
 
 // ---- gold ----

@@ -2,7 +2,7 @@
 import type { Model } from "../gemini.ts";
 import { award } from "./awards.ts";
 import { cryptoPrice } from "./crypto.ts";
-import { bankOfJapan, goldThreshold, tennisRound, upOrDown } from "./direct.ts";
+import { bankOfJapan, goldThreshold, tennisRound } from "./direct.ts";
 import { PART, settledMarket } from "./markets.ts";
 import { reportedEvent } from "./events.ts";
 import { formulaOne } from "./f1.ts";
@@ -28,7 +28,6 @@ const ROUTES: Route[] = [
   ["tennis", tennisRound],
   ["boj", bankOfJapan],
   ["rates", rateDecision],
-  ["crypto-updown", upOrDown],
   ["gold", goldThreshold],
   ["earthquake", earthquake],
   ["crypto", cryptoPrice],
