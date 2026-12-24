@@ -83,7 +83,7 @@ test("an unplayed, missing or other-period match is never answered, and no other
 test("requests stay few", async () => {
   const asked: string[] = [];
   await general("Lakers at Pistons, Nov 8. Who won?", board([PISTONS], asked), TODAY);
-  assert.equal(asked.length, 1);
+  assert.equal(asked.filter((u) => u.includes("thesportsdb")).length, 1);
 });
 
 test("a worldwide earthquake count, with the bound as worded", async () => {
@@ -120,4 +120,30 @@ test("city names are read when only one league fits, and part of a name counts a
   const city = await ask("Man City at Nottingham Forest 7 Nov: did City avoid defeat?", [forest]);
   assert.equal(city.happened, false);
   assert.match(city.answer, /^No\. Nottingham Forest 3/);
+});
+
+test("a market answers only for its own title, settled, and never from a price", async () => {
+  const market = (question: string, prices: string[], status = "resolved", outcomes = ["BIG Academy", "KUUSAMO.gg"]) => ({ question, outcomes: JSON.stringify(outcomes), outcomePrices: JSON.stringify(prices), umaResolutionStatus: status, closed: status === "resolved", closedTime: "2026-05-07" });
+  const from = (markets: object[]): Get => async (url) => {
+    if (!url.includes("gamma-api")) throw new HttpError(404, "none");
+    return JSON.stringify({ events: [{ slug: "e", markets }] });
+  };
+  const title = "Counter-Strike: BIG Academy vs KUUSAMO.gg - Map 1 Winner Resolution";
+  const name = "Counter-Strike: BIG Academy vs KUUSAMO.gg - Map 1 Winner";
+  const found = await general(title, from([market(name, ["1", "0"]), market(name.replace("Map 1", "Map 2"), ["0", "1"])]), TODAY);
+  assert.match(found.answer, /^BIG Academy\. Polymarket settled/);
+  assert.equal((await general(title, from([market(name, ["0.99", "0.01"], "proposed")]), TODAY)).happened, null);
+  assert.equal((await general(title, from([market(name, ["1", "0"]), market(name, ["0", "1"])]), TODAY)).happened, null);
+});
+
+test("the ECB table is read by effective date, and a floor is judged on the day", async () => {
+  const row = (y: string, d: string, v: string) => `<tr><td><strong>${y}</strong></td><td>${d}</td><td>${v}</td><td>-</td></tr>`;
+  const page = `<table>${row("2026", "17 Jun.", "2.25")}${row("2025", "11 Jun.", "2.00")}${row("", "23 Apr.", "2.25")}</table>`;
+  const get: Get = async (url) => {
+    if (!url.includes("ecb.europa.eu")) throw new HttpError(404, "none");
+    return page;
+  };
+  const found = await general("What was the European Central Bank DFR on 2026-02-10, and does that settle a contract with a floor of 1.40% as YES (floor met) or NO?", get, TODAY);
+  assert.equal(found.happened, true);
+  assert.match(found.answer, /^Yes\. .*2\.00%, so the floor of 1\.40% is met/);
 });

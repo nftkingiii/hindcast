@@ -2,6 +2,8 @@
 import type { Model } from "../gemini.ts";
 import { award } from "./awards.ts";
 import { cryptoPrice } from "./crypto.ts";
+import { bankOfJapan, goldThreshold, tennisRound, upOrDown } from "./direct.ts";
+import { PART, settledMarket } from "./markets.ts";
 import { reportedEvent } from "./events.ts";
 import { formulaOne } from "./f1.ts";
 import { fixture } from "./fixtures.ts";
@@ -23,7 +25,11 @@ type Route = [string, (x: Question, get: Get, today: string) => Promise<Found | 
 const ROUTES: Route[] = [
   // first, and it keeps a two-sided question to itself, so no other route answers a different one
   ["score", scoreboard],
+  ["tennis", tennisRound],
+  ["boj", bankOfJapan],
   ["rates", rateDecision],
+  ["crypto-updown", upOrDown],
+  ["gold", goldThreshold],
   ["earthquake", earthquake],
   ["crypto", cryptoPrice],
   ["release", release],
@@ -38,7 +44,7 @@ const ROUTES: Route[] = [
   ["event", reportedEvent],
 ];
 
-export async function general(raw: string, get: Get, today: string, budgetMs = 55_000, model?: Model): Promise<Found & { route: string }> {
+export async function general(raw: string, get: Get, today: string, budgetMs = 11_000, model?: Model): Promise<Found & { route: string }> {
   const started = Date.now();
   const x = readQuestion(raw);
   const start = periodStart(x);
@@ -69,12 +75,42 @@ export async function general(raw: string, get: Get, today: string, budgetMs = 5
   const late = new Promise<Found & { route: string }>((done) => {
     timer = setTimeout(() => done({ ...unsettled("the sources did not answer in time; ask again"), route: "timeout" }), budgetMs);
   });
-  const rules = await Promise.race([work, late]).finally(() => clearTimeout(timer));
-  if (!model) return rules;
-  // the whole answer stays within about a minute, well inside the node's 90 seconds
-  const deadline = started + 60_000;
+  // asked at the same time: how a market with this very title settled
+  const within = <T>(p: Promise<T>, ms: number) => {
+    let t: NodeJS.Timeout;
+    return Promise.race([p.catch(() => null), new Promise<null>((done) => (t = setTimeout(done, Math.max(0, ms), null)))]).finally(() => clearTimeout(t));
+  };
+  const settled = within(settledMarket(raw, get), budgetMs);
+  const primary = Promise.race([work, late]).finally(() => clearTimeout(timer));
+  const market = await settled;
+  // where the market alone says which part is meant and has settled it, a slow primary source is not waited for long
+  const rules =
+    market && market.happened !== null && PART.test(raw)
+      ? ((await within(primary, 5_000 - (Date.now() - started))) ?? { ...unsettled("the primary source did not answer in time"), route: "timeout" })
+      : await primary;
+  let best = weigh(raw, rules, market);
+  // a market anyone can settle is asked only when nothing else answered
+  if (best.happened === null && !market) {
+    const user = await within(settledMarket(raw, get, true), budgetMs - (Date.now() - started));
+    if (user) best = { ...user, route: "market" };
+  }
+  if (!model || best.route === "market") return best;
+  // the whole answer stays under fifteen seconds
+  const deadline = started + 14_000;
   let cut: NodeJS.Timeout;
   const tooLate = new Promise<null>((done) => (cut = setTimeout(done, Math.max(0, deadline - Date.now()), null)));
-  const read = await Promise.race([modelReading(x, rules, get, model, today, deadline).catch(() => null), tooLate]).finally(() => clearTimeout(cut));
-  return read ?? rules;
+  const read = await Promise.race([modelReading(x, best, get, model, today, deadline).catch(() => null), tooLate]).finally(() => clearTimeout(cut));
+  return read ?? best;
+}
+
+/** A primary source comes before a market's settlement, except where only the market says which part is meant. */
+function weigh(raw: string, rules: Found & { route: string }, market: Found | null): Found & { route: string } {
+  if (!market) return rules;
+  const fromMarket = { ...market, route: "market" };
+  if (rules.happened === null) return market.happened === null && !PART.test(raw) ? rules : fromMarket;
+  if (market.happened === null) return rules;
+  // named outcomes ("Up", a team) are compared by the answer's first word or name, yes and no by the verdict
+  const agree = market.winner ? rules.answer.toLowerCase().slice(0, 60).includes(market.winner.toLowerCase()) : rules.happened === market.happened;
+  if (agree) return { ...rules, answer: `${rules.answer} The market's settlement agrees: ${market.evidence[0]!.url}`, evidence: [...rules.evidence, ...market.evidence] };
+  return PART.test(raw) ? fromMarket : rules;
 }

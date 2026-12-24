@@ -20,9 +20,24 @@ const pct = (v: number) => `${v.toFixed(2)}%`;
 const level = (day: string, value: number): Level => ({ day, value, label: pct(value) });
 const sorted = (xs: Level[]) => xs.filter((x) => Number.isFinite(x.value)).sort((a, b) => a.day.localeCompare(b.day));
 
+/** Deposit facility rate by the day it took effect, from the rows of the ECB's key rates table. */
+export function ecbRates(html: string): Level[] {
+  const out: Level[] = [];
+  let year = "";
+  for (const row of html.split(/<tr[\s>]/i)) {
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => c[1]!.replace(/<[^>]+>|&nbsp;/g, "").trim());
+    if (cells.length < 3) continue;
+    year = /^\d{4}$/.test(cells[0]!) ? cells[0]! : year;
+    const day = datesIn(`${cells[1]!.replace(/\./g, "")} ${year}`)[0]?.day;
+    const value = Number(cells[2]!.replace("\u2212", "-"));
+    if (day && cells[2] && Number.isFinite(value)) out.push(level(day, value));
+  }
+  return sorted(out);
+}
+
 const BANKS: Bank[] = [
   {
-    re: /\b(fed|federal reserve|fomc)\b/,
+    re: /\b(fed|federal reserve|federal funds|fomc)\b/,
     name: "The US Federal Reserve",
     rate: "federal funds target range",
     lag: 1,
@@ -37,12 +52,15 @@ const BANKS: Bank[] = [
     name: "The European Central Bank",
     rate: "deposit facility rate",
     lag: 6,
-    url: (a, b) => `https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.DFR.LEV?startPeriod=${a}&endPeriod=${b}&format=csvdata`,
+    url: () => "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/html/index.en.html",
+    // the bank's own table of changes: a level holds until the next row, so it is closed off at the date asked
     async series(get, a, b) {
-      const [head, ...rows] = (await get(this.url(a, b))).trim().split(/\r?\n/);
-      const cols = head!.split(",");
-      const [t, v] = [cols.indexOf("TIME_PERIOD"), cols.indexOf("OBS_VALUE")];
-      return sorted(rows.map((r) => r.split(",")).map((c) => level(c[t]!, Number(c[v]))));
+      const all = ecbRates(await get(this.url(a, b)));
+      const upTo = all.filter((l) => l.day <= b);
+      const last = upTo.at(-1);
+      if (!last) return [];
+      const start = upTo.findLastIndex((l) => l.day < a);
+      return [...upTo.slice(Math.max(0, start)), level(b, last.value)];
     },
   },
   {
@@ -117,9 +135,31 @@ function window(x: Question): { from: string; to: string; said: string } | null 
   return null;
 }
 
+/** "What was the rate on D, and is a floor of 1.40% met?": the level in force that day. */
+async function levelOn(x: Question, bank: Bank, get: Get, today: string): Promise<Found | null> {
+  const line = /\b(floor|cap|ceiling|threshold|strike|above|below|at least|at most|higher than|lower than)\b[^%\d]{0,20}(\d+(?:\.\d+)?)\s*(?:%|per ?cent)/i.exec(x.raw);
+  const asksLevel = /\b(what (was|is) the|level of)\b/i.test(x.raw) && /\brate\b|\bdfr\b|\btarget range\b/i.test(x.raw);
+  if (!x.day || !(line || asksLevel) || x.day > today) return null;
+  const series = await bank.series(get, addDays(x.day, -400), x.day);
+  // the Fed's series labels a range, "lower bound" reads its first figure
+  const at = series.filter((l) => l.day <= x.day!).at(-1);
+  if (!at) return null;
+  const value = /\blower (bound|limit)\b/i.test(x.raw) ? Number(at.label.split("–")[0]!.replace("%", "")) : at.value;
+  const url = bank.url(addDays(x.day, -400), x.day);
+  const stated = `${bank.name}'s ${bank.rate} on ${longDay(x.day)} was ${pct(value)}`;
+  const done = (happened: boolean, answer: string): Found => ({ happened, answer: `${answer} ${url}`, reason: stated, date: x.day!, evidence: [{ url, date: x.day!, detail: stated }], confidence: 0.95 });
+  if (!line) return done(true, `${pct(value)}. ${stated}.`);
+  const kind = line[1]!.toLowerCase();
+  const bound = Number(line[2]);
+  const met = /floor|at least/.test(kind) ? value >= bound : /cap|ceiling|at most/.test(kind) ? value <= bound : /above|higher/.test(kind) ? value > bound : /below|lower/.test(kind) ? value < bound : value >= bound;
+  return done(met, `${met ? "Yes" : "No"}. ${stated}, so the ${/floor|cap|ceiling|threshold|strike/.test(kind) ? kind : `"${kind}"`} of ${pct(bound)} ${met ? "is met" : "is not met"}.`);
+}
+
 export async function rateDecision(x: Question, get: Get, today: string): Promise<Found | null> {
   const bank = BANKS.find((b) => b.re.test(x.q));
-  if (!bank || !/\b(rates?|basis points?|bps|bank rate|cash rate|interest|hold|held|cut|cuts|raise[sd]?|hike[sd]?)\b/.test(x.q) || /\b(chair|governor|appoint\w*|resign\w*)\b/.test(x.q)) return null;
+  if (!bank || !/\b(rates?|dfr|target range|basis points?|bps|bank rate|cash rate|interest|hold|held|cut|cuts|raise[sd]?|hike[sd]?)\b/.test(x.q) || /\b(chair|governor|appoint\w*|resign\w*)\b/.test(x.q)) return null;
+  const asLevel = await levelOn(x, bank, get, today);
+  if (asLevel) return asLevel;
   const w = window(x);
   if (!w) return unsettled("say which meeting date, month or year is meant");
   if (w.from > today) return unsettled(`${w.said.replace(/^(on|in) /, "")} has not arrived (today is ${today})`);
@@ -156,7 +196,8 @@ export async function rateDecision(x: Question, get: Get, today: string): Promis
   const amount = /(\d+) ?(basis points?|bps?)\b/.exec(x.q)?.[1] ?? (/\bquarter (of a )?(percentage )?point/.test(x.q) ? "25" : /\bhalf (of )?(a )?(percentage )?point/.test(x.q) ? "50" : null);
   const target = /\bto (\d+(?:\.\d+)?)\s*(%|per ?cent)/i.exec(x.raw)?.[1];
 
-  if (x.open && !cut && !raise) return changes.length || complete ? done(true) : incomplete();
+  const named = !/\?|^\s*(did|does|do|will|would|was|were|is|are|has|have)\b/i.test(x.raw);
+  if ((x.open || (named && !cut && !raise && !hold && !target)) && !cut && !raise) return changes.length || complete ? done(true) : incomplete();
   if (hold) {
     if (changes.length) return done(x.negated);
     return complete ? done(!x.negated) : incomplete();

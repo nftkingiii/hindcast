@@ -154,10 +154,16 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
   async function resolveEvent(event: string, sourceUrl: string | null) {
     const today = sydneyDay(now());
     // questions no mechanical rule covers go to the general routes; scored predictions never do
-    if (sources.web && !parseRule(event, sourceUrl ?? undefined).rule && !refused(event, sourceUrl)) return generalAnswer(event, today);
+    const open = sources.web && !refused(event, sourceUrl);
+    if (open && !parseRule(event, sourceUrl ?? undefined).rule) return generalAnswer(event, today);
     const written = datesIn(event);
     const deadline = written.length ? deadlineFrom(event, undefined, today) : null;
     const found = await find(event, sourceUrl, null, deadline);
+    // a mechanical rule that could not settle it does not stop the general routes from trying
+    if (found.happened === null && open) {
+      const second = await generalAnswer(event, today);
+      if (second.outcome !== "unresolved") return second;
+    }
     const outcome = found.happened === null ? "unresolved" : found.happened ? "yes" : "no";
     const sourcesUsed = [...new Set(found.evidence.map((e) => e.url))];
     return {
