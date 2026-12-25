@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compose } from "../src/app.ts";
 import { distill } from "../src/general/ask.ts";
+import { readQuestion } from "../src/general/question.ts";
 
 test("a bare contest name asks who won, and a question stays as written", () => {
   assert.equal(distill("2024 United States presidential election").text, "Who won the 2024 United States presidential election?");
@@ -44,4 +45,17 @@ test("a quoted proposition is the one settled when the request also asks who won
   const a = distill("Who won the popular vote in the 2024 US presidential election, and does 'Kamala Harris wins the popular vote' resolve YES or NO?");
   assert.equal(a.ask, "Kamala Harris wins the popular vote");
   assert.equal(distill('Who won the 2024 election, and why did "Harris wins" trend?').ask, undefined);
+});
+
+test("before the end of a year takes in the whole year, and before a year does not", () => {
+  const at = (q: string) => { const x = readQuestion(q); return [x.bound, x.day]; };
+  assert.deepEqual(at("Did it launch before the end of 2021?"), ["by", "2021-12-31"]);
+  assert.deepEqual(at("Did it launch before the end of June 2021?"), ["by", "2021-06-30"]);
+  assert.deepEqual(at("Did it launch before 2021?"), ["before", "2021-01-01"]);
+  assert.deepEqual(at("Did it launch by the end of 2021?"), ["by", "2021-12-31"]);
+});
+
+test("a bare resolution rule is not part of the question, unless it adds a condition", () => {
+  assert.equal(distill("Did Webb launch in 2021? Resolves YES on a successful liftoff.").text, "Did Webb launch in 2021?");
+  assert.match(distill("Did Labour win in 2024? Resolves YES if they win at least 400 seats.").text, /400 seats/);
 });

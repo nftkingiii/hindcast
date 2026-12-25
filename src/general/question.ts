@@ -26,12 +26,14 @@ export function readQuestion(raw: string): Question {
   let day = dates.at(-1)?.day ?? null;
   const before = dates.length ? text.slice(0, dates.at(-1)!.index) : "";
   let bound: Question["bound"] = !day ? null : /\b(before)\s*$/i.test(before) ? "before" : /\b(by|until|no later than|as of|end of)\s*$/i.test(before) ? "by" : "on";
+  if (day && /\b(by|before)\s+(the\s+)?end of\s/i.test(text.slice(0, dates.at(-1)!.index + dates.at(-1)!.length))) bound = "by";
   // "by June 2024" and "before 2026" are deadlines too
-  const rough = new RegExp(`\\b(by|before)\\s+(?:the end of\\s+)?(?:(${MONTHS.join("|")})\\s+)?((?:19|20)\\d\\d)\\b`, "i").exec(text);
+  const rough = new RegExp(`\\b(by|before)\\s+(the end of\\s+)?(?:(${MONTHS.join("|")})\\s+)?((?:19|20)\\d\\d)\\b`, "i").exec(text);
   if (!day && rough) {
-    const [, word, name, y] = rough;
+    const [, word, end, name, y] = rough;
     const m = name ? MONTHS.findIndex((n) => n.toLowerCase() === name.toLowerCase()) : -1;
-    bound = word!.toLowerCase() as "by" | "before";
+    // "before the end of 2021" takes in all of 2021
+    bound = end ? "by" : (word!.toLowerCase() as "by" | "before");
     day = new Date(Date.UTC(Number(y), bound === "by" ? (name ? m + 1 : 12) : name ? m : 0, bound === "by" ? 0 : 1)).toISOString().slice(0, 10);
   }
 

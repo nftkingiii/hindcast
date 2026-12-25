@@ -112,7 +112,7 @@ function threeWay(raw: string): Asked | null {
 
 // ---- a proposition inside pasted context ----
 
-const BOILER = /^(?:prediction market(?: resolution)?(?: request)?|resolution request|please (?:resolve|verify)[^.?]{0,40}|(?:primary |official |resolution )?source\s*:|primary source\b|resolv\w+ (?:from|using|with|per|according)\b|use\b[^.?]{0,40}\bsources?\b|cite\b|return\b|answer (?:yes|no|with)\b|otherwise\b|it resolves\b|this (?:market|contract) (?:will )?resolves?\b|the (?:market|contract) (?:will )?resolves?\b|resolve (?:yes|no)\b|(?:resolution )?rules?\s*:)/i;
+const BOILER = /^(?:prediction market(?: resolution)?(?: request)?|resolution request|please (?:resolve|verify)[^.?]{0,40}|(?:primary |official |resolution )?source\s*:|primary source\b|resolv\w+ (?:from|using|with|per|according)\b|use\b[^.?]{0,40}\bsources?\b|cite\b|return\b|answer (?:yes|no|with)\b|otherwise\b|it resolves\b|this (?:market|contract) (?:will )?resolves?\b|the (?:market|contract) (?:will )?resolves?\b|resolves? (?:to )?(?:yes|no)\b|(?:resolution )?rules?\s*:)/i;
 /** A rule that adds a condition must stay, so that the condition is seen. */
 const ADDS = /\b(not|unless|except|only if|more than|fewer than|less than|at least|above|below|margin|penalt\w+|extra time|by \d)\b|%/i;
 const QUESTION = /^(?:(?:question|outcome(?: to resolve)?|market|event|contract)\s*:\s*)?((?:did|does|do|will|was|were|is|are|has|have|can|who|what|which)\b.*\?)$|(?::\s*)((?:did|does|will|was|were|is|has|have|who|what|which)\b[^:]*\?)$/i;
