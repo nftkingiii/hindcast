@@ -39,3 +39,9 @@ test("the event name adds only what the question lacks", () => {
   assert.equal(compose("Did Arsenal beat Liverpool on 27 October 2024?", "Arsenal Liverpool 2024"), "Did Arsenal beat Liverpool on 27 October 2024?");
   assert.equal(compose("", "2025 World Series"), "2025 World Series");
 });
+
+test("a quoted proposition is the one settled when the request also asks who won", () => {
+  const a = distill("Who won the popular vote in the 2024 US presidential election, and does 'Kamala Harris wins the popular vote' resolve YES or NO?");
+  assert.equal(a.ask, "Kamala Harris wins the popular vote");
+  assert.equal(distill('Who won the 2024 election, and why did "Harris wins" trend?').ask, undefined);
+});

@@ -182,6 +182,20 @@ function electionResult(x: Question, p: Page, today: string): Found {
     const said = `${most.name} won the popular vote in the ${p.title} with ${votes(most).toLocaleString("en-US")} votes`;
     return answerFrom(x, { event: `the popular vote in the ${p.title}`, winner: most.name, others: all.filter((s) => s !== most).map((s) => s.name), date, url: p.url, sentence: said }, today);
   }
+  const bar = /\b(at least|more than|over|fewer than|less than|under|at most|exactly)\s+(\d{1,3})\s+(?:or more\s+)?electoral (?:college )?votes\b/i.exec(x.raw);
+  if (bar && !x.open) {
+    // the claim is about one candidate's count: judged only when exactly one of them is named
+    const about = all.filter((s) => s.name && words(x.ask ?? x.raw).includes(words(s.name).at(-1)!));
+    const count = Number(/^(\d+) electoral votes/.exec(about[0]?.figure ?? "")?.[1] ?? NaN);
+    if (about.length === 1 && Number.isFinite(count)) {
+      const level = Number(bar[2]);
+      const w = bar[1]!.toLowerCase();
+      const met = w === "at least" ? count >= level : w === "at most" ? count <= level : w === "exactly" ? count === level : /fewer|less|under/.test(w) ? count < level : count > level;
+      const happened = x.negated ? !met : met;
+      const said = `${about[0]!.name} won ${count} electoral votes in the ${p.title}`;
+      return { happened, winner, answer: `${happened ? "Yes" : "No"}. ${said}; ${winner} won the election.`, reason: said, date: date ?? undefined, evidence: [{ url: p.url, date: date ?? "", detail: said }], confidence: 0.9 };
+    }
+  }
   const rival = all.find((s) => s !== mine && s.name);
   const figure = [led ? `most seats${led ? `; ${led}` : ""}` : party, mine?.figure, rival && `against ${rival.name}${rival.figure ? ` on ${rival.figure}` : ""}`].filter(Boolean).join("; ");
   const others = all.filter((s) => s !== mine).flatMap((s) => [s.name, s.party === party ? "" : s.party]).filter(Boolean);

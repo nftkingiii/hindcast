@@ -113,7 +113,7 @@ intent_mapping:
   EVENT_OUTCOME_RESOLUTION_GENERAL:
     endpoint: /resolve
     input:
-      question: { from: event, how: "The whole request verbatim: every name, date, league, threshold, listed option, resolution rule and any quoted source text. Never shorten it to an event name." }
+      question: { from: question, how: "The whole request verbatim: every name, date, league, threshold, listed option, resolution rule and any quoted source text. Never shorten it to an event name." }
       event: { from: event, how: "The event or question as written, with its date, both sides and the proposition." }
     output:
       event: { path: event }

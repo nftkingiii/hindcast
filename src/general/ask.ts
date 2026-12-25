@@ -145,6 +145,10 @@ export function distill(input: string): Asked {
   const three = threeWay(raw);
   if (three) return three;
 
+  // "who won, and does 'X wins it' resolve YES or NO?": the quoted proposition is what is settled
+  const stated = [...raw.matchAll(/(?:^|[\s(:])["“'‘]([A-Z][^"”“]{5,160}?\b(?:wins?|won|beats?|defeats?)\b[^"”“]{0,120}?)["”'’](?=[\s,.;:?)]|$)/g)].map((m) => m[1]!);
+  if (stated.length === 1 && /\b(yes or no|resolves?)\b/i.test(raw)) return { text: raw, ask: stated[0]! };
+
   const sentences = split(raw);
   if (sentences.length < 2) return { text: bare(raw) ? `Who won the ${raw.replace(/^the /i, "").replace(/\.$/, "")}?` : raw };
   const kept = sentences.filter((s) => !BOILER.test(s) || (ADDS.test(s) && !/^(primary |official |resolution )?source/i.test(s)));
