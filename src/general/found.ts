@@ -99,7 +99,7 @@ export function answerFrom(x: Question, r: Result, today: string): Found {
     if (w && !l) claim = true;
     else if (l && !w) claim = false;
   }
-  if (claim === null) return { ...unsettled(`could not tell which side the proposition is about. ${said}`, evidence), winner: r.winner };
+  if (claim === null) return { ...unsettled(`could not tell which side the proposition is about. ${said}`, evidence), answer: `${said}. Which side the proposition means could not be told, so it is left unresolved.`, winner: r.winner };
   // a margin or manner on top of the win is not judged here
   if (claim && extraCondition(x) && !/\b(medal|title)\b/.test(x.q)) {
     return { ...unsettled(`${said}, but the extra condition in the question is not checked`, evidence), winner: r.winner };

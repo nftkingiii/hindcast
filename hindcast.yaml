@@ -20,10 +20,16 @@ circuit_cooldown_seconds: 30
 
 limitations:
   - code: MAX_PARAM_LENGTH
-    message: the event is read up to 500 characters
+    message: the question is read up to 4000 characters
+    param: question
+    property: length
+    value_num: 4000
+    operator: lte
+  - code: MAX_PARAM_LENGTH
+    message: the event is read up to 4000 characters
     param: event
     property: length
-    value_num: 500
+    value_num: 4000
     operator: lte
   - code: SOURCED_ANSWERS_ONLY
     message: answers come from public sources read at request time; events that are not covered, not yet held, disputed or not clearly reported are returned as unresolved.
@@ -49,15 +55,22 @@ endpoints:
     intents: [EVENT_OUTCOME_RESOLUTION_GENERAL]
     params:
       query:
-        required:
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The whole request verbatim: every name, date, league, threshold, listed option, resolution rule and any quoted source text. Never shortened to an event name."
           - name: event
             type: string
             intents: ["*"]
-            description: "The event or question to resolve, including its date."
+            description: "The event or question to resolve, with its date, both sides and the proposition as written."
 
 input_schema:
   type: object
   properties:
+    question:
+      type: string
+      description: The whole request verbatim, never shortened to an event name.
     event:
       type: string
       description: The event or question to resolve.
@@ -100,7 +113,8 @@ intent_mapping:
   EVENT_OUTCOME_RESOLUTION_GENERAL:
     endpoint: /resolve
     input:
-      event: { from: event }
+      question: { from: event, how: "The whole request verbatim: every name, date, league, threshold, listed option, resolution rule and any quoted source text. Never shorten it to an event name." }
+      event: { from: event, how: "The event or question as written, with its date, both sides and the proposition." }
     output:
       event: { path: event }
       outcome: { path: outcome }

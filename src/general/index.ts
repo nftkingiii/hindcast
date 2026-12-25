@@ -1,5 +1,6 @@
 /** Routes a free-text question that none of the mechanical rules cover. Anything unsure stays unresolved. */
 import type { Model } from "../gemini.ts";
+import { distill } from "./ask.ts";
 import { award } from "./awards.ts";
 import { cryptoPrice } from "./crypto.ts";
 import { bankOfJapan, goldThreshold, tennisRound } from "./direct.ts";
@@ -12,7 +13,7 @@ import { vote } from "./politics.ts";
 import { periodStart, readQuestion, type Question } from "./question.ts";
 import { earthquake } from "./quakes.ts";
 import { rateDecision } from "./rates.ts";
-import { scoreboard } from "./scoreboard.ts";
+import { meetings, scoreboard, whenAsked } from "./scoreboard.ts";
 import { modelReading } from "./reader.ts";
 import { championship, namedContest, olympics } from "./sport.ts";
 import { launch, release } from "./tech.ts";
@@ -45,7 +46,18 @@ const ROUTES: Route[] = [
 
 export async function general(raw: string, get: Get, today: string, budgetMs = 11_000, model?: Model): Promise<Found & { route: string }> {
   const started = Date.now();
+  const asked = distill(raw);
+  if (asked.direct) return { ...asked.direct, reason: asked.direct.answer, evidence: [], route: "question" };
+  // a market title naming two sides and no day fits every game they have played
+  const when = asked.teams ? whenAsked(asked.text, today) : null;
+  if (asked.teams && !when!.day) return { ...(await meetings(get, asked.teams, today)), route: "score" };
+  const full = raw;
+  raw = asked.text;
   const x = readQuestion(raw);
+  if (asked.ask) {
+    const only = readQuestion(asked.ask);
+    Object.assign(x, { ask: asked.ask, open: only.open, negated: only.negated });
+  }
   const start = periodStart(x);
   // where something will be held is often chosen years ahead: the choice may already be made
   const chosen = /\b(was|were|has|have|had)\b[^?]*\b(chosen|selected|picked|awarded|named|announced|confirmed|elected)\b/i.test(raw);
@@ -98,7 +110,7 @@ export async function general(raw: string, get: Get, today: string, budgetMs = 1
   const deadline = started + 14_000;
   let cut: NodeJS.Timeout;
   const tooLate = new Promise<null>((done) => (cut = setTimeout(done, Math.max(0, deadline - Date.now()), null)));
-  const read = await Promise.race([modelReading(x, best, get, model, today, deadline).catch(() => null), tooLate]).finally(() => clearTimeout(cut));
+  const read = await Promise.race([modelReading({ ...x, raw: full }, best, get, model, today, deadline).catch(() => null), tooLate]).finally(() => clearTimeout(cut));
   return read ?? best;
 }
 

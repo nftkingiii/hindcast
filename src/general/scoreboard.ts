@@ -345,6 +345,12 @@ export function verdict(x: Question, m: Match, asked: [Side, Side] | null, names
   const before = (at: number) => mentions.filter((s) => s.b <= at).at(-1)?.name ?? null;
   const after = (at: number) => mentions.find((s) => s.a >= at)?.name ?? null;
 
+  // in football "full time" is the ninety minutes: a match that went to extra time or penalties was level then
+  if (/\bat full[- ]time\b/.test(lower) && /extra time|shoot-out/.test(m.extra)) {
+    const draw = /\bdraw\b/.test(lower);
+    return { happened: draw, lead: `${draw ? "Yes" : "No"}. It was level at full time.` };
+  }
+
   const regulation = /\b(in regulation|regulation time|in 90 minutes|in normal time)\b/.test(lower);
   if (regulation && m.extra && /\b(beat|win|won|defeat)/.test(lower))
     return { happened: false, lead: "No. It was level after regulation time." };
@@ -427,7 +433,7 @@ export function verdict(x: Question, m: Match, asked: [Side, Side] | null, names
   const favour = /\b(?:win|victory) for /.exec(lower);
   const verb = /\b(beat|beats|defeat|defeats|defeated|win|won|wins|victory|prevail\w*|lose|loses|lost)\b/.exec(lower);
   const market = /\bP1\b[\s\S]*\bP2\b/.test(x.raw);
-  const yesNo = market || favour || (verb && (/\b(did|will|has|have|was|is|can|whether|if|to)\b/.test(lower.slice(0, verb.index)) || /\?\s*$/.test(x.raw))) ;
+  const yesNo = market || favour || (verb && (/\b(did|will|has|have|was|is|can|whether|if|to|resolve)\b/.test(lower.slice(0, verb.index)) || /\?\s*$/.test(x.raw))) ;
   const open = /\bwho\b|\bwhich (team|side|club)\b|\bwhat (was|were|is) the (result|score|final)/.test(lower) && !/\b(yes or no|resolve (it )?yes)\b/.test(lower);
   if (yesNo && !open) {
     const subject = favour ? after(favour.index) : (before(verb!.index) ?? null);
@@ -440,7 +446,9 @@ export function verdict(x: Question, m: Match, asked: [Side, Side] | null, names
     }
   }
   if (/\b(finished|over\b(?! \d)|complete\w*|been played|status|ended)\b/.test(lower)) return { happened: true, lead: "Yes, finished." };
-  return { happened: true, lead: winner ? "" : "A draw." };
+  // a statement that one side won is a proposition, never just a request for the score
+  if (verb && !open && /\b(wins?|beats?|defeats?)\b/.test(lower) && !/\bwinner\b/.test(lower)) return "could not tell which side the proposition is about";
+  return { happened: true, lead: winner ? (/\bwinner\?/.test(lower) ? `${winner} won.` : "") : "A draw." };
 }
 
 /** A question about something other than one match, even though it names two sides. */
@@ -532,8 +540,39 @@ export async function scoreboard(x: Question, get: Get, today: string): Promise<
   }
   const said = verdict(x, match, named || null, names, unit);
   if (typeof said === "string") return unsettled(`${said}. Final score: ${stated}`, evidence);
+  const won = match.homeScore! > match.awayScore! ? match.home : match.awayScore! > match.homeScore! ? match.away : null;
   const moved = when.day && when.day !== match.day ? ` The source dates it ${longDay(match.day)}.` : "";
   const latest = when.day ? "" : when.month ? " This is the latest meeting found in that month." : " This is the most recent meeting found.";
   const answer = `${said.lead ? `${said.lead} ` : ""}${stated}.${moved}${latest}`;
-  return { happened: said.happened, answer, reason: stated, date: match.day, evidence, confidence: match.url.includes("thesportsdb") ? 0.9 : 0.97 };
+  return { happened: said.happened, ...(won ? { winner: won } : {}), answer, reason: stated, date: match.day, evidence, confidence: match.url.includes("thesportsdb") ? 0.9 : 0.97 };
+}
+
+/** "A at B Winner?" with no date: the latest games that fit, with their results, never one picked among them. */
+export async function meetings(get: Get, teams: { away: string; home: string }, today: string): Promise<Found> {
+  const pool = TEAMS.find((t) => t.name === teams.home)!.pool;
+  const names: [string, string] = [teams.home, teams.away];
+  let games: Match[] = [];
+  try {
+    if (pool === "mlb") {
+      const url = `https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate=${shift(today, -300)}&endDate=${today}&fields=dates,date,games,status,abstractGameState,teams,home,away,team,name,score`;
+      for (const d of (await getJson(get, url)).dates ?? [])
+        for (const g of d.games ?? [])
+          if (g.status.abstractGameState === "Final" && g.teams.home.team.name === teams.home && g.teams.away.team.name === teams.away)
+            games.push({ home: teams.home, away: teams.away, homeScore: g.teams.home.score, awayScore: g.teams.away.score, day: d.date, league: "MLB", state: "final", extra: "", url });
+    } else {
+      const year = Number(today.slice(0, 4));
+      const split = pool !== "nfl" && pool !== "wnba";
+      for (const y of [year, year - 1]) {
+        const season = split ? `${Number(today.slice(5, 7)) < 7 ? y - 1 : y}-${Number(today.slice(5, 7)) < 7 ? y : y + 1}` : `${y}`;
+        games = (await sportsdb(get, names[0], names[1], `&s=${season}`)).filter((m) => m.sport === POOL_SPORT[pool][0] && between(m, names) && m.state === "final" && m.day < today);
+        if (games.length) break;
+      }
+    }
+  } catch (e) {
+    return unsettled(`the scoreboard could not be read: ${(e as Error).message}`);
+  }
+  const latest = games.sort((a, b) => b.day.localeCompare(a.day)).slice(0, 4);
+  if (!latest.length) return unsettled(`no finished game of ${teams.away} at ${teams.home} was found; give its date`);
+  const list = latest.map((m) => `${longDay(m.day)}: ${m.away} ${m.awayScore}, ${m.home} ${m.homeScore}`).join("; ");
+  return unsettled(`the title gives no date and more than one game fits; say which date is meant. Latest ${teams.away} at ${teams.home} results: ${list}`, [{ url: latest[0]!.url, date: latest[0]!.day, detail: list }]);
 }

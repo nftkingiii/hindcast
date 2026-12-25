@@ -16,6 +16,8 @@ export type Question = {
   bound: "by" | "before" | "on" | null;
   women: boolean;
   negated: boolean;
+  /** the sentence stating the proposition, when the request says more than that */
+  ask?: string;
 };
 
 export function readQuestion(raw: string): Question {
@@ -86,7 +88,7 @@ export function subjectOf(x: Question): { subject: string; verb: "win" | "lose" 
   if (x.open) return null;
   const m =
     /^(?:(?:did|has|have|does|will|was it true that)\s+)?(?:the\s+)?(.{2,60}?)\s+(?:(?:has |have |will |did )?(?:not |never )?)(wins?|won|beats?|beaten|defeat(?:s|ed)?|loses?|lost|lifts?|lifted|take|takes|took|claims?|claimed|retains?|retained|become|became)\b\s*(.*)$/i.exec(
-      x.raw.replace(/[?.]+$/, "").replace(/n't\b/g, " not"),
+      (x.ask ?? x.raw).replace(/^[^:?]{0,120}:\s*(?=(?:did|has|will|does|was)\b)/i, "").replace(/[?.]+$/, "").replace(/n't\b/g, " not"),
     );
   if (!m) return null;
   const subject = m[1]!.replace(/\s+(not|never)$/i, "").trim();

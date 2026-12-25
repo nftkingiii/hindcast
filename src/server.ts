@@ -52,7 +52,7 @@ function logged(req: IncomingMessage, res: ServerResponse): void {
     if (route === "/health") return;
     const ip = String(req.headers["x-real-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress).split(",")[0]!.trim();
     const asked = [...new URLSearchParams(query)].map(([k, v]) => `${k}=${v}`).join("&");
-    console.log(`${new Date().toISOString()} ${req.method} ${route} query=${JSON.stringify(asked.slice(0, 500))} status=${res.statusCode} ms=${Date.now() - started} ip=${ip}`);
+    console.log(`${new Date().toISOString()} ${req.method} ${route} query=${JSON.stringify(asked.slice(0, 2500))} status=${res.statusCode} ms=${Date.now() - started} ip=${ip}`);
   });
 }
 

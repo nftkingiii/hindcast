@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { datesIn, sydneyDay, toDay } from "./dates.ts";
 import { general } from "./general/index.ts";
+import { distill } from "./general/ask.ts";
 import { deadlineFrom, parseRule } from "./parse.ts";
 import { settle, type Finding } from "./resolve.ts";
 import type { Sources } from "./sources.ts";
@@ -10,6 +11,16 @@ export type Reply = { status: number; body: unknown };
 export type Request = { method: string; path: string; query: URLSearchParams; body?: unknown; authorised?: boolean };
 
 const MAX_BATCH = 100;
+/** A question may arrive with its context and resolution rules pasted in. */
+const MAX_QUESTION = 4000;
+
+/** The whole question is read; the event name adds only what the question lacks, such as a date or a side. */
+export function compose(question: string, event: string): string {
+  if (!question) return event;
+  const seen = question.toLowerCase();
+  const lacking = (event.match(/\b(?:[A-Z][\w'’.-]{2,}|\d{1,4})\b/g) ?? []).some((w) => !seen.includes(w.toLowerCase()));
+  return lacking ? `${question} (${event})` : question;
+}
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -134,6 +145,8 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
 
   async function generalAnswer(event: string, today: string) {
     const found = await general(event, sources.web!, today, undefined, sources.model);
+    // of two named outcomes, "down" and "under" are the no side, so the verdict never contradicts the winner
+    if (found.happened !== null && /^(up|over|down|under)$/i.test(found.winner ?? "")) found.happened = /^(up|over)$/i.test(found.winner!);
     const outcome = found.happened === null ? "unresolved" : found.happened ? "yes" : "no";
     return {
       event,
@@ -154,11 +167,12 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
   async function resolveEvent(event: string, sourceUrl: string | null) {
     const today = sydneyDay(now());
     // questions no mechanical rule covers go to the general routes; scored predictions never do
-    const open = sources.web && !refused(event, sourceUrl);
-    if (open && !parseRule(event, sourceUrl ?? undefined).rule) return generalAnswer(event, today);
-    const written = datesIn(event);
-    const deadline = written.length ? deadlineFrom(event, undefined, today) : null;
-    const found = await find(event, sourceUrl, null, deadline);
+    const core = event.length > 200 ? distill(event).text : event;
+    const open = sources.web && !refused(core, sourceUrl);
+    if (open && !parseRule(core, sourceUrl ?? undefined).rule) return generalAnswer(event, today);
+    const written = datesIn(core);
+    const deadline = written.length ? deadlineFrom(core, undefined, today) : null;
+    const found = await find(core, sourceUrl, null, deadline);
     // a mechanical rule that could not settle it does not stop the general routes from trying
     if (found.happened === null && open) {
       const second = await generalAnswer(event, today);
@@ -185,8 +199,10 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
 
     if (method === "GET" && path === "/resolve") {
-      const event = text(query.get("event") ?? query.get("claim") ?? query.get("query") ?? query.get("question"), 500);
-      if (!event) return { status: 400, body: { error: "missing_param", message: "event is required" } };
+      const whole = text(query.get("question") ?? query.get("q"), MAX_QUESTION);
+      const name = text(query.get("event") ?? query.get("claim") ?? query.get("query"), MAX_QUESTION);
+      const event = compose(whole, name);
+      if (!event) return { status: 400, body: { error: "missing_param", message: "question or event is required" } };
       return { status: 200, body: await resolveEvent(event, query.get("source_url")) };
     }
 

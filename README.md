@@ -124,6 +124,8 @@ Scored predictions from the same run:
 
 ## Settled markets and single sources
 
+- **Reading the request** (`src/general/ask.ts`): `question` carries the whole request (up to 4000 characters) and is read first; `event` adds only what it lacks. Resolution-source boilerplate is set aside (a rule that adds a condition is kept), a bare contest name asks who won, and a three-way football outcome needs both sides and the date. A record quoted in the request is judged as written, at confidence 0.6, and labelled as not checked.
+- **Shortened team names** ("Chicago C at Milwaukee Winner?") are written out. With no date the latest results are listed and nothing is picked. Kalshi's data is not used: its Developer Agreement (section 3, read 25 December 2026) limits the API to a member's own trading and bars sharing its data without written permission.
 - **Settled markets** (`src/general/markets.ts`): a title is matched word for word, only a finally settled market counts (never a price), markets sharing a title must agree, and the answer says it is that market's settlement. A primary source wins when both answer and differ, except where only the market says which part is meant (a map, an over/under, an "up or down" hour). Kalshi has no title search and is not used.
 - **Direct routes** (`src/general/direct.ts`): the Polish central bank's daily gold price (a "no" needs a clear miss, as one price a day hides the extremes), Bank of Japan statements, and Wikipedia draws for tennis rounds. Silver and oil have no free official daily source here and are answered only from a settled market, and so are crypto "up or down" titles.
 
