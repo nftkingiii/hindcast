@@ -27,6 +27,7 @@ $env:PORT = "8080"; npm start
 | Route | Does |
 |---|---|
 | `GET /resolve?event=` | the intent answer: `outcome`, `resolved_yes`, `winner`, `answer`, `resolved_at`, `sources`, `evidence`, `reason` |
+| `GET /resolve?event=&made_at=` | the same, counting only share-price closes, KEV entries and official pages dated after `made_at`. A share-price question can also carry its own start: "between 4 and 18 December 2026", "after 4 December 2026 and by ...", "(forecast made on 4 December 2026)". The day used comes back as `counted_after` |
 | `GET /score?statement=&probability=&deadline=&made_at=&source_url=` | scores one prediction without storing it |
 | `POST /predictions`, `POST /batch` | one prediction, an array, or `{provider, predictions: [...]}` (max 100); stores and scores |
 | `GET /predictions?provider=&id=` | every revision and every verdict, oldest first |

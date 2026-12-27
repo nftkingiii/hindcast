@@ -16,12 +16,13 @@ const flip = (negated: boolean, value: boolean) => (negated ? !value : value);
 /**
  * `after` is the day the prediction was made (null when the caller asked a plain question about an event).
  * Only evidence dated after it and up to `deadline` is used.
+ * `wait`: a scored prediction is settled only once its deadline has passed; a question is settled as soon as it is met.
  */
-export async function settle(rule: Rule, after: string | null, deadline: string, today: string, sources: Sources): Promise<Finding> {
+export async function settle(rule: Rule, after: string | null, deadline: string, today: string, sources: Sources, wait = after !== null): Promise<Finding> {
   if (after && after >= deadline) return open("the prediction was made on or after its own deadline");
   const over = today > deadline;
   // a plain question may be answered as soon as the event has happened; a prediction waits for its deadline
-  if (after && !over) return open(`the deadline ${deadline} has not passed (today is ${today} in Sydney)`);
+  if (wait && !over) return open(`the deadline ${deadline} has not passed (today is ${today} in Sydney)`);
 
   switch (rule.type) {
     case "cisa_kev": {
@@ -53,6 +54,7 @@ export async function settle(rule: Rule, after: string | null, deadline: string,
     case "asx_move": {
       const from = after ?? (rule.type === "asx_close" && rule.mode === "on" ? addDays(deadline, -1) : addDays(deadline, -31));
       if (rule.type === "asx_move" && !after) return open("a percentage move needs made_at, the day it is measured from");
+      if (from >= today) return open(`not due yet: the deadline ${deadline} has not passed (today is ${today} in Sydney)`);
       const { url, bars } = await sources.closes(rule.ticker, from);
       // today's bar is only a close once the day is over
       const closed = bars.filter((b) => b.date < today);
@@ -89,7 +91,8 @@ export async function settle(rule: Rule, after: string | null, deadline: string,
           knownBy: hit.date,
         };
       }
-      if (!over || !covered) return open(`${what}: not seen yet, and the window to ${deadline} is not complete`);
+      if (!over) return open(`not due yet: ${what} not seen${after ? ` after ${after}` : ""}, and the deadline ${deadline} has not passed`);
+      if (!covered) return open(`${what}: not seen yet, and the window to ${deadline} is not complete`);
       const last = scope.at(-1);
       if (!last || (rule.mode === "on" && last.date < addDays(deadline, -5))) return open(`no ${rule.ticker} closes found in the window to ${deadline}`);
       const closes = scope.map((b) => b.close);

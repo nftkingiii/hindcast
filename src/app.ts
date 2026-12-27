@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { datesIn, sydneyDay, toDay } from "./dates.ts";
 import { general } from "./general/index.ts";
 import { distill } from "./general/ask.ts";
-import { deadlineFrom, parseRule } from "./parse.ts";
+import { deadlineFrom, parseRule, tickersIn, windowStart } from "./parse.ts";
 import { settle, type Finding } from "./resolve.ts";
 import type { Sources } from "./sources.ts";
 import { Store, trackRecord, type Prediction } from "./store.ts";
@@ -66,13 +66,13 @@ export function readPrediction(raw: Record<string, unknown>, today: string, prov
 }
 
 export function createApp(sources: Sources, store = new Store(null), now: () => Date = () => new Date()) {
-  async function find(statement: string, url: string | null, after: string | null, deadline: string | null): Promise<Finding & { type: string | null }> {
+  async function find(statement: string, url: string | null, after: string | null, deadline: string | null, wait?: boolean): Promise<Finding & { type: string | null }> {
     const none = (reason: string, type: string | null = null) => ({ happened: null, reason, evidence: [], knownBy: null, type });
     const parsed = parseRule(statement, url ?? undefined);
     if (!parsed.rule) return none(parsed.why);
     if (!deadline) return none("no deadline: give a date or a number of days", parsed.rule.type);
     try {
-      return { ...(await settle(parsed.rule, after, deadline, sydneyDay(now()), sources)), type: parsed.rule.type };
+      return { ...(await settle(parsed.rule, after, deadline, sydneyDay(now()), sources, wait)), type: parsed.rule.type };
     } catch (e) {
       return none(`source unavailable: ${(e as Error).message}`, parsed.rule.type);
     }
@@ -164,17 +164,32 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
   }
 
   /** The EVENT_OUTCOME_RESOLUTION_GENERAL answer: did the event happen? */
-  async function resolveEvent(event: string, sourceUrl: string | null) {
+  async function resolveEvent(event: string, sourceUrl: string | null, made: string | null = null) {
     const today = sydneyDay(now());
     // questions no mechanical rule covers go to the general routes; scored predictions never do
-    const core = event.length > 200 ? distill(event).text : event;
+    let core = event.length > 200 ? distill(event).text : event;
+    let after = made;
+    if (tickersIn(core).length) {
+      const start = windowStart(event);
+      const own = windowStart(core);
+      if (parseRule(own.text, sourceUrl ?? undefined).rule) {
+        core = own.text;
+        after ??= own.after ?? start.after;
+      }
+    }
     const open = sources.web && !refused(core, sourceUrl);
-    if (open && !parseRule(core, sourceUrl ?? undefined).rule) return generalAnswer(event, today);
+    if (open && !parseRule(core, sourceUrl ?? undefined).rule) {
+      const answer = await generalAnswer(event, today);
+      return made ? { ...answer, notes: ["made_at applies to share-price, KEV and service-restoration questions only; it was not used here"] } : answer;
+    }
     const written = datesIn(core);
     const deadline = written.length ? deadlineFrom(core, undefined, today) : null;
-    const found = await find(core, sourceUrl, null, deadline);
+    // "after 4 December 2026" with no later date is not a window
+    if (!made && after && (!deadline || after >= deadline)) after = null;
+    const found = await find(core, sourceUrl, after, deadline, false);
     // a mechanical rule that could not settle it does not stop the general routes from trying
-    if (found.happened === null && open) {
+    // (they do not know the start date, so they are left out when there is one)
+    if (found.happened === null && open && !after) {
       const second = await generalAnswer(event, today);
       if (second.outcome !== "unresolved") return second;
     }
@@ -189,6 +204,7 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
       answer: outcome,
       confidence: found.happened === null ? 0 : 0.95,
       reason: found.reason,
+      ...(after ? { counted_after: after } : {}),
       as_of: now().toISOString(),
     };
   }
@@ -203,7 +219,11 @@ export function createApp(sources: Sources, store = new Store(null), now: () => 
       const name = text(query.get("event") ?? query.get("claim") ?? query.get("query"), MAX_QUESTION);
       const event = compose(whole, name);
       if (!event) return { status: 400, body: { error: "missing_param", message: "question or event is required" } };
-      return { status: 200, body: await resolveEvent(event, query.get("source_url")) };
+      const madeRaw = query.get("made_at");
+      const made = madeRaw ? toDay(madeRaw) : null;
+      // a start date that cannot be used is refused, never dropped: without it an earlier price could settle a later forecast
+      if (madeRaw && (!made || made > today)) return { status: 400, body: { error: "bad_made_at", message: "made_at must be a date such as 2026-12-04, not in the future" } };
+      return { status: 200, body: await resolveEvent(event, query.get("source_url"), made) };
     }
 
     if (method === "GET" && path === "/score") {

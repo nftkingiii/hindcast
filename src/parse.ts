@@ -91,6 +91,32 @@ export function parseRule(statement: string, sourceUrl?: string): Parsed {
   return { rule: null, why: "no rule for this type" };
 }
 
+/**
+ * The day a share-price question starts counting from, when it says so: "between X and Y", "from X to Y", "after X",
+ * "since X" or "forecast made on X". Only closes after `after` count. The "made on" phrase is taken out of the text,
+ * so its date is never read as the deadline.
+ */
+export function windowStart(statement: string): { text: string; after: string | null } {
+  // "between 4 and 18 December 2026" and "between 4 December and 18 December 2026" get their missing month and year
+  let text = statement.replace(
+    /\b(between|from)\s+(\d{1,2})(?:st|nd|rd|th)?(\s+[A-Z][a-z]{2,8})?\s+(and|to|until)\s+(\d{1,2})(?:st|nd|rd|th)?\s+([A-Z][a-z]{2,8})\s+(\d{4})\b/g,
+    (_, word, d1, m1, join, d2, m2, year) => `${word} ${d1}${m1 ?? ` ${m2}`} ${year} ${join} ${d2} ${m2} ${year}`,
+  );
+  const move = /%|per ?cent/i.test(text);
+  for (const d of datesIn(text)) {
+    const before = text.slice(0, d.index);
+    const made = /[(,;:\s]*\b(?:(?:the |this )?(?:forecast|prediction|statement|question)(?: was| is)? )?(?:made|issued|recorded|asked)\s+(?:on\s+)?$/i.exec(before);
+    if (made) {
+      text = `${before.slice(0, made.index)} ${text.slice(d.index + d.length).replace(/^\s*[):,;.]+/, "")}`.trim();
+      return { text, after: d.day };
+    }
+    if (/\bafter\s+(?:the close on\s+)?$/i.test(before)) return { text, after: d.day };
+    // the first day counts for a price level; a percentage move is measured from that day's own close
+    if (/\b(between|from|since)\s+$/i.test(before)) return { text, after: move ? d.day : addDays(d.day, -1) };
+  }
+  return { text, after: null };
+}
+
 /** The deadline given outright, else the date written in the statement, else "N days" after it was made. */
 export function deadlineFrom(statement: string, horizon: unknown, made: string): string | null {
   const written = datesIn(statement);
